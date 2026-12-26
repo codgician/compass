@@ -11,36 +11,38 @@ docs/decisions/*.md    what you chose, what it costs, and when to reconsider
 docs/specs/*.md        what users can rely on
 ```
 
-Each repository carries its own copy of the tool, at a version it chooses. A fresh clone works without installing anything on the machine except [Node.js](https://nodejs.org) 22.18 or newer.
+Each repository carries its own small copy of the tool. A fresh clone works without installing anything on the machine except [Node.js](https://nodejs.org) 22.18 or newer.
+
+> Compass has no release yet. It is being tried in a few repositories, and anything may change.
 
 ## Set up a repository
 
 With Nix, in the repository:
 
 ```sh
-nix run github:codgician/compass/v1 -- init
+nix run github:codgician/compass
 ```
 
 Without Nix:
 
 ```sh
-git clone --depth 1 --branch v1 https://github.com/codgician/compass /tmp/compass
-/tmp/compass/skills/compass/scripts/compass init
+git clone --depth 1 https://github.com/codgician/compass /tmp/compass
+node /tmp/compass/install.mts
 ```
 
-Add `--root docs/compass` when `docs/` is already taken. Then commit the result:
+Add `--root docs/compass` when `docs/` is already taken (with Nix, after `--`). Then commit the result:
 
 | Path | Purpose |
 |---|---|
 | `compass.json`, `docs/` | Your records |
-| `.agents/skills/compass/` | The tool: CLI, agent skill and record format |
+| `.agents/skills/compass/` | The tool: agent skill, record format and CLI |
 | `.claude/skills/compass` | A link to it, for Claude Code |
 | `.claude/settings.json`, `.codex/hooks.json` | Hooks, added to what is already there |
 | `.github/hooks/`, `.omp/extensions/`, `.pi/extensions/` | One Compass file each |
 | `.github/workflows/compass.yml` | The CI check, on GitHub |
 | `AGENTS.md`, `.gitignore` | A few added lines |
 
-`init` never overwrites your records or other tools' settings, and running it again is safe.
+Your records and other tools' settings are never overwritten, and running it again is safe.
 
 Then ask your agent to set your goal and principles with you. In a project with a history, ask it to **adopt Compass**: it looks for past choices, checks them against the code, and asks you which still hold.
 
@@ -48,16 +50,15 @@ Then ask your agent to set your goal and principles with you. In a project with 
 
 | When | What happens |
 |---|---|
-| A session starts | The agent learns the current goal, pending inbox items and where the records are |
-| You state a lasting constraint | The agent is reminded to record it, or to stage it in the inbox for you |
+| A session starts, or its context was compacted | The agent learns the current goal, open questions for you, and to record lasting choices that you state or approve |
 | The agent is about to finish | If the records are invalid, it is asked once to fix them |
 
 | Agent | Skill | Reminders | Before they work |
 |---|---|---|---|
 | Claude Code | Yes | Yes | Trust the folder |
-| GitHub Copilot CLI | Yes | Yes | Trust the folder |
+| GitHub Copilot CLI | Yes | Yes, but not again after compaction | Trust the folder |
 | Codex | Yes | Yes | Trust the folder, then trust the hooks in `/hooks` |
-| omp | Yes | Yes, and it also asks for a review when code changed and no record did | |
+| omp | Yes | Yes | |
 | pi | Yes | Yes | Trust the project |
 | DeepSeek Harness (dsh) | Yes | No | |
 
@@ -67,7 +68,7 @@ Other agents can follow the instructions in `AGENTS.md`. Where there are no remi
 
 ## CI
 
-The workflow runs the repository's own copy, so CI and agents always apply the same rules. It fails when the records are invalid. On pull requests it also adds the changed records, and the decisions they affect, to the job summary.
+The workflow runs the repository's own copy, so CI and agents always apply the same rules. It fails when the records are invalid. On pull requests it also adds the changed records, and the decisions that rely on them, to the job summary.
 
 ## Update
 
@@ -75,9 +76,7 @@ The workflow runs the repository's own copy, so CI and agents always apply the s
 .agents/skills/compass/scripts/compass update
 ```
 
-This installs the latest release with the same major version. Review and commit the change like any other. To go back, revert the commit.
-
-Records that pass the check keep passing in every release with the same major version.
+This installs the latest commit of this repository. Review and commit the change like any other. To go back, revert the commit.
 
 ## Remove
 
@@ -85,7 +84,6 @@ Delete `.agents/skills/compass`, `.claude/skills/compass`, the three files named
 
 ## Reference
 
-- `.agents/skills/compass/scripts/compass help` lists every command.
 - [Record format](skills/compass/format.md)
 - [Adopting an existing project](skills/compass/adopt.md)
 - [Compass's own records](docs/)

@@ -1,15 +1,11 @@
-import { promptHint, sessionStart, stopProblem } from "../src/hook.mts";
+import { sessionStart, stopProblem } from "../src/hook.mts";
 
 // The parts of pi's extension API used here. Declared locally so this file needs no packages.
 type Context = { cwd: string };
-type Entry = { type: "custom_message"; customType: string; content: string; display: boolean };
-type Message = Omit<Entry, "type">;
+type Message = { customType: string; content: string; display: boolean };
 type Pi = {
-  on(event: "session_start", handler: () => void): void;
-  on(
-    event: "before_agent_start",
-    handler: (event: { messageType?: "user" | "custom"; prompt?: string }, ctx: Context) => { message: Message } | undefined,
-  ): void;
+  on(event: "session_start" | "session_compact", handler: () => void): void;
+  on(event: "before_agent_start", handler: (event: unknown, ctx: Context) => { message: Message } | undefined): void;
   on(
     event: "agent_before_settle",
     handler: (event: { entries: unknown[] }, ctx: Context) => { entries: unknown[]; continue: true } | undefined,
@@ -19,21 +15,19 @@ type Pi = {
 const message = (content: string): Message => ({ customType: "compass", content, display: false });
 
 export default function compass(pi: Pi): void {
-  let started = false;
+  let oriented = false;
   let nudged = false;
+  for (const event of ["session_start", "session_compact"] as const) {
+    pi.on(event as "session_start", () => {
+      oriented = false;
+    });
+  }
 
-  pi.on("session_start", () => {
-    started = false;
-  });
-
-  pi.on("before_agent_start", (event, { cwd }) => {
+  pi.on("before_agent_start", (_event, { cwd }) => {
     nudged = false;
-    const notes = [
-      started ? undefined : sessionStart(cwd),
-      event.messageType === "custom" ? undefined : promptHint(cwd, event.prompt ?? ""),
-    ].filter((note) => note !== undefined);
-    started = true;
-    return notes.length ? { message: message(notes.join("\n\n")) } : undefined;
+    const content = oriented ? undefined : sessionStart(cwd);
+    oriented = true;
+    return content ? { message: message(content) } : undefined;
   });
 
   pi.on("agent_before_settle", ({ entries }, { cwd }) => {

@@ -1,7 +1,7 @@
 ---
 date: 2026-12-25
 principles: [light-to-adopt, quiet-elsewhere]
-specs: [project-discovery, init-safety]
+specs: [project-discovery, install-safety]
 ---
 
 # opt-in-file

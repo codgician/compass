@@ -28,12 +28,10 @@ Keep a candidate only if a new session would likely choose wrongly without it. D
 | Goal | Only what the owner is working on now, never past milestones |
 | Principle | Only what the owner says in their own words; you may point out a pattern and ask |
 
-Stage every candidate, with its evidence in `source`, so that nothing is lost if the session ends:
+Write every candidate to `.compass/inbox.md`, with its evidence, so that nothing is lost if the session ends:
 
-```sh
-compass inbox add <<'EOF'
-{"kind":"decision","slug":"<slug>","summary":"<what the code does today>","source":"<path:line, commit or pull request>"}
-EOF
+```markdown
+- decision <slug>: <what the code does today> (<path:line, commit or pull request>)
 ```
 
 ## 3. Ask the owner
@@ -50,11 +48,11 @@ Do not ask about something you can check yourself.
 ## 4. Write what was confirmed
 
 - **Still holds or corrected:** write the record in the owner's terms. Add **Reopen if.** only for a condition the owner agrees with.
-- **Do not remember:** record it only if undoing the choice would hurt, and write "The original reason is unknown." Otherwise reject it.
-- **Outdated:** reject it, and tell the owner what is left to clean up. Do not change code in the same step.
+- **Do not remember:** record it only if undoing the choice would hurt, and write "The original reason is unknown." Otherwise drop it.
+- **Outdated:** drop it, and tell the owner what is left to clean up. Do not change code in the same step.
 - **Fact:** repeat the observation before you write it, and use today's date. If the behavior is gone, tell the owner which workaround may no longer be needed.
 
-Resolve each item in the inbox as you go. When a record replaces an explanation elsewhere, such as in `AGENTS.md`, propose removing the old copy so that the two cannot drift apart.
+Delete each line from the inbox as you settle it. When a record replaces an explanation elsewhere, such as in `AGENTS.md`, propose removing the old copy so that the two cannot drift apart.
 
 ## 5. Stop
 

@@ -1,19 +1,21 @@
 # Goals
 
-## Active — Repositories carry Compass
+## Active — Real use before a release
 
-- [x] `compass init` gives a repository its own copy, and a fresh clone needs no setup on the machine beyond Node.js.
+- [x] One command gives a repository its own copy, and a fresh clone needs no setup on the machine beyond Node.js.
 - [x] Claude Code, GitHub Copilot CLI, Codex, omp and pi run that copy; dsh reads its skill.
-- [ ] `v1.1.0` is published, and `compass update` installs a later release into another repository.
+- [ ] At least one real repository has used Compass in everyday work.
+- [ ] The owner has settled the open design questions in light of that use.
 
-## Next — Adoption
+## Next — First release
 
-- [ ] serenitea-pot uses Compass, with its first decisions confirmed by the owner.
+- [ ] The first version is published, and `compass update` installs it into a repository that already uses Compass.
 - [ ] rdp-use uses the released Compass instead of its original scripts.
-- [ ] One new repository has been set up with `compass init`.
+- [ ] One new repository has been set up from scratch.
 
 ## Out of scope
 
+- Publishing a release before the Active goal is done.
 - Installing Compass for a whole machine or user account.
 - Sharing records between repositories. Records live and are reviewed with the code they describe.
 - Judging whether a decision is right. Compass checks structure; people judge content.

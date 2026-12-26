@@ -6,43 +6,34 @@
   outputs =
     { self, nixpkgs }:
     let
+      inherit (nixpkgs) lib;
       systems = [
         "x86_64-linux"
         "aarch64-linux"
         "aarch64-darwin"
       ];
-      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
-      manifest = builtins.fromJSON (builtins.readFile ./skills/compass/package.json);
+      forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      manifest = lib.importJSON ./skills/compass/package.json;
     in
     {
-      # For `nix run`, to set up a repository. Repositories then run their own copy.
+      # `nix run` installs Compass into the current repository, which then runs its own copy.
       packages = forAllSystems (pkgs: {
-        default = pkgs.stdenvNoCC.mkDerivation {
-          pname = manifest.name;
-          inherit (manifest) version;
-          src = ./skills/compass;
-
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-          dontConfigure = true;
-          dontBuild = true;
-          # `init` copies these files into repositories, so they must not refer to the Nix store.
-          dontPatchShebangs = true;
-
-          installPhase = ''
-            runHook preInstall
-
-            mkdir -p "$out/bin" "$out/share"
-            cp -r . "$out/share/compass"
-            makeWrapper "$out/share/compass/scripts/compass" "$out/bin/compass" \
-              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.nodejs_24 ]}
-
-            runHook postInstall
-          '';
-
+        default = pkgs.writeShellApplication {
+          name = "compass-install";
+          runtimeInputs = [ pkgs.nodejs_24 ];
+          runtimeEnv.COMPASS_COMMIT = self.shortRev or self.dirtyShortRev or "unknown";
+          text = ''exec node ${
+            lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                ./install.mts
+                ./skills
+              ];
+            }
+          }/install.mts "$@"'';
           meta = {
             inherit (manifest) description homepage;
-            license = pkgs.lib.licenses.mit;
-            mainProgram = "compass";
+            license = lib.licenses.mit;
           };
         };
       });

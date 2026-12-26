@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "include": ["skills", "test"]
+  "include": ["install.mts", "skills", "test"]
 }

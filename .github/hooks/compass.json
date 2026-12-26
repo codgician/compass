@@ -8,13 +8,6 @@
         "timeoutSec": 30
       }
     ],
-    "userPromptSubmitted": [
-      {
-        "type": "command",
-        "bash": "./.agents/skills/compass/scripts/compass hook prompt",
-        "timeoutSec": 30
-      }
-    ],
     "agentStop": [
       {
         "type": "command",

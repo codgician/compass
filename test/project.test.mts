@@ -11,8 +11,8 @@ import omp from "../skills/compass/extensions/omp.ts";
 import pi from "../skills/compass/extensions/pi.ts";
 import tool from "../skills/compass/package.json" with { type: "json" };
 
-const source = fileURLToPath(new URL("../skills/compass", import.meta.url));
-const launcher = join(source, "scripts/compass");
+const root = fileURLToPath(new URL("..", import.meta.url));
+const launcher = join(root, "skills/compass/scripts/compass");
 /** The launcher of a repository's own copy. */
 const installed = ".agents/skills/compass/scripts/compass";
 const env: NodeJS.ProcessEnv = { ...process.env };
@@ -46,6 +46,10 @@ function run(cwd: string, args: string[], { input = "", extraEnv = {}, command =
   return result;
 }
 
+function install(repo: string, ...args: string[]) {
+  return run(repo, [join(root, "install.mts"), ...args], { command: process.execPath, extraEnv: { COMPASS_COMMIT: "abc1234" } });
+}
+
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
@@ -75,7 +79,7 @@ void test("commands find the project from a subdirectory and fail where there is
   const nested = run(join(repo, "vendor/tool"), ["check"]);
   assert.equal(nested.status, 1);
   assert.equal(nested.stdout, "");
-  assert.match(nested.stderr, /No compass\.json found for .*vendor\/tool.*compass init/);
+  assert.match(nested.stderr, /No compass\.json found for .*vendor\/tool/);
 });
 
 void test("compass.json rejects newer formats, typos and directories outside the repository", (t) => {
@@ -93,26 +97,19 @@ void test("compass.json rejects newer formats, typos and directories outside the
   }
 });
 
-void test("a project below the Git root compares and traces its own records", (t) => {
+void test("a project below the Git root compares its own records", (t) => {
   const repo = fixture(t, { "app/compass.json": '{"version":1}', "app/docs/principles.md": principles, "app/docs/decisions/open.md": decision });
   git(repo, "init", "--quiet", "--initial-branch=master");
   const base = commit(repo);
   git(repo, "update-ref", "refs/remotes/origin/master", base);
   writeFileSync(join(repo, "app/docs/decisions/open.md"), decision.replace("local", "remote"));
-  const app = join(repo, "app");
-
-  const diff = run(app, ["diff"], { extraEnv: { GITHUB_SERVER_URL: "https://github.com", GITHUB_REPOSITORY: "o/r", GITHUB_SHA: "abc" } });
+  git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master");
+  const diff = run(join(repo, "app"), ["diff"]);
   assert.equal(diff.status, 0, diff.stderr);
-  assert.match(diff.stdout, /\*\*Edited\*\* `open`.*\(<https:\/\/github\.com\/o\/r\/blob\/abc\/app\/docs\/principles\.md#clean-use>\)/);
-
-  git(repo, "rm", "--quiet", "--force", "app/docs/decisions/open.md");
-  mkdirSync(join(app, "docs/decisions"), { recursive: true });
-  writeFileSync(join(app, "docs/decisions/next.md"), decision.replace("clean-use]", "clean-use]\nsupersedes: [open]").replace("# open", "# next"));
-  commit(repo);
-  assert.match(run(app, ["history", "open"]).stdout, /Replacement chain: open -> next \(active at docs\/decisions\/next\.md:1\)/);
+  assert.equal(diff.stdout, "# Compass review\n\n- **Edited** decision `open` (`docs/decisions/open.md`)\n");
 });
 
-void test("diff follows a moved record directory", (t) => {
+void test("diff treats records in a moved directory as unchanged", (t) => {
   const repo = fixture(t, { "compass.json": '{"version":1}', "docs/principles.md": principles });
   git(repo, "init", "--quiet");
   const base = commit(repo);
@@ -121,10 +118,10 @@ void test("diff follows a moved record directory", (t) => {
   writeFileSync(join(repo, "compass.json"), '{"version":1,"root":"docs/compass"}');
   const result = run(repo, ["diff", "--base", base]);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /\*\*Edited\*\* `clean-use` \(`docs\/principles\.md` → `docs\/compass\/principles\.md`\)/);
+  assert.match(result.stdout, /No records changed/);
 });
 
-void test("init sets up a repository that passes its first check, and changes nothing when repeated", (t) => {
+void test("installing sets up a repository that passes its first check, and changes nothing when repeated", (t) => {
   const repo = fixture(t, { "AGENTS.md": "# Agents\n\nUse tabs.", ".gitignore": "dist/", "src/file": "" });
   git(repo, "init", "--quiet", "--initial-branch=trunk");
   git(repo, "remote", "add", "origin", "git@github.com:o/r.git");
@@ -132,7 +129,7 @@ void test("init sets up a repository that passes its first check, and changes no
   git(repo, "update-ref", "refs/remotes/origin/trunk", base);
   git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
 
-  const first = run(join(repo, "src"), ["init", "--root", "docs/compass"]);
+  const first = install(join(repo, "src"), "--root", "docs/compass");
   assert.equal(first.status, 0, first.stderr);
   assert.deepEqual(JSON.parse(readFileSync(join(repo, "compass.json"), "utf8")), { version: 1, root: "docs/compass" });
   assert.match(readFileSync(join(repo, "AGENTS.md"), "utf8"), /^# Agents\n\nUse tabs\.\n\n## Compass\n[\s\S]*`docs\/compass\/goals\.md`/);
@@ -140,23 +137,25 @@ void test("init sets up a repository that passes its first check, and changes no
   assert.match(readFileSync(join(repo, ".github/workflows/compass.yml"), "utf8"), /branches: \[trunk\]/);
   assert.equal(run(repo, ["check"]).status, 0);
 
+  assert.equal(run(repo, ["--version"], { command: join(repo, installed) }).stdout, `${tool.version}+abc1234\n`);
+
   commit(repo);
-  for (const command of [launcher, join(repo, installed)]) {
-    const again = run(repo, ["init"], { command });
-    assert.equal(again.status, 0, again.stderr);
-    assert.equal(git(repo, "status", "--porcelain"), "", command);
-  }
-  assert.match(run(repo, ["init", "--root", "docs"]).stderr, /already sets root to "docs\/compass"/);
+  const again = install(repo);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(git(repo, "status", "--porcelain"), "");
+  assert.match(install(repo, "--root", "docs").stderr, /already sets root to "docs\/compass"/);
 });
 
-void test("init refuses a directory with foreign records and writes nothing", (t) => {
+void test("installing refuses a directory with foreign records and writes nothing", (t) => {
   const repo = fixture(t, { "docs/decisions/0001-use-postgres.md": "# 1. Use Postgres\n\nAccepted.\n" });
-  const refused = run(repo, ["init"]);
+  assert.match(install(repo).stderr, /is not in a Git repository/);
+  git(repo, "init", "--quiet");
+  const refused = install(repo);
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /0001-use-postgres\.md:1:[\s\S]*--root docs\/compass/);
   assert.equal(existsSync(join(repo, "compass.json")), false);
   assert.equal(existsSync(join(repo, "docs/goals.md")), false);
-  assert.equal(run(repo, ["init", "--root", "docs/compass"]).status, 0);
+  assert.equal(install(repo, "--root", "docs/compass").status, 0);
   assert.equal(run(repo, ["check"]).status, 0);
 });
 
@@ -178,7 +177,7 @@ function runHooks(repo: string, file: string, event: string, payload: object, ex
 void test("a fresh clone runs every integration from its own copy, whatever its package type", async (t) => {
   const origin = fixture(t, { "package.json": '{"type":"commonjs"}', ".gitignore": "bin/\ndist/\nlib/\n" });
   git(origin, "init", "--quiet");
-  assert.equal(run(origin, ["init"]).status, 0);
+  assert.equal(install(origin).status, 0);
   commit(origin);
   const clone = join(fixture(t), "clone with spaces");
   git(origin, "clone", "--quiet", origin, clone);
@@ -202,21 +201,23 @@ void test("a fresh clone runs every integration from its own copy, whatever its 
 void test("Copilot CLI gets one answer although it also runs Claude Code's hooks", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
-  assert.equal(run(repo, ["init"]).status, 0);
+  assert.equal(install(repo).status, 0);
   writeFileSync(join(repo, "docs/principles.md"), broken);
   const copilot = { COPILOT_HOOK_DEPTH: "1" };
-  for (const [event, shared] of [["sessionStart", "SessionStart"], ["userPromptSubmitted", "UserPromptSubmit"], ["agentStop", "Stop"]] as const) {
-    const prompt = "always use tabs";
-    const own = runHooks(repo, ".github/hooks/compass.json", event, { sessionId: "s", prompt }, copilot);
-    assert.match(own, event === "agentStop" ? /^\{"decision":"block"/ : /^\{"additionalContext":/);
-    assert.equal(runHooks(repo, ".claude/settings.json", shared, { hook_event_name: shared, session_id: "s", prompt }, copilot), "", shared);
+  for (const [event, shared, answer] of [
+    ["sessionStart", "SessionStart", /^\{"additionalContext":/],
+    ["agentStop", "Stop", /^\{"decision":"block"/],
+  ] as const) {
+    assert.match(runHooks(repo, ".github/hooks/compass.json", event, { sessionId: "s" }, copilot), answer);
+    assert.equal(runHooks(repo, ".claude/settings.json", shared, { hook_event_name: shared, session_id: "s" }, copilot), "", shared);
   }
 });
 
-void test("init adds its hooks to shared settings and leaves everything else in them alone", (t) => {
+void test("installing adds hooks to shared settings and leaves everything else in them alone", (t) => {
   const settings = { permissions: { allow: ["Bash(ls)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "./mine" }] }] } };
   const repo = fixture(t, { ".claude/settings.json": `${JSON.stringify(settings, null, "\t")}\n` });
-  assert.equal(run(repo, ["init"]).status, 0);
+  git(repo, "init", "--quiet");
+  assert.equal(install(repo).status, 0);
   const text = readFileSync(join(repo, ".claude/settings.json"), "utf8");
   const merged = JSON.parse(text) as { permissions: unknown; hooks: Record<string, unknown[]> };
   assert.match(text, /^\{\n\t"permissions"/);
@@ -227,11 +228,11 @@ void test("init adds its hooks to shared settings and leaves everything else in 
   // An owner may tune the hook that Compass added.
   const tuned = text.replaceAll('"timeout": 30', '"timeout": 5');
   writeFileSync(join(repo, ".claude/settings.json"), tuned);
-  assert.equal(run(repo, ["init"]).status, 0);
+  assert.equal(install(repo).status, 0);
   assert.equal(readFileSync(join(repo, ".claude/settings.json"), "utf8"), tuned);
 });
 
-void test("init stops before writing when a file is not its own to change", (t) => {
+void test("installing stops before writing when a file is not its own to change", (t) => {
   for (const [path, text] of [
     [".claude/settings.json", "{ // comment\n}"],
     [".claude/settings.json", '{"hooks":{"Stop":{}}}'],
@@ -243,86 +244,75 @@ void test("init stops before writing when a file is not its own to change", (t) 
     const repo = fixture(t, { [path]: text });
     git(repo, "init", "--quiet");
     commit(repo);
-    const result = run(repo, ["init"]);
+    const result = install(repo);
     assert.equal(result.status, 1, path);
     assert.match(result.stderr, new RegExp(path.replace("/SKILL.md", "")));
     assert.equal(git(repo, "status", "--porcelain"), "", path);
   }
 });
 
-void test("init accepts a shared skills directory and warns about files Git ignores", (t) => {
+void test("installing accepts a shared skills directory and warns about files Git ignores", (t) => {
   const repo = fixture(t, { ".gitignore": ".pi/\n", ".agents/skills/other/SKILL.md": "Other" });
   mkdirSync(join(repo, ".claude"));
   symlinkSync("../.agents/skills", join(repo, ".claude/skills"));
   git(repo, "init", "--quiet");
-  const result = run(repo, ["init"]);
+  const result = install(repo);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readlinkSync(join(repo, ".claude/skills")), "../.agents/skills");
   assert.equal(existsSync(join(repo, ".agents/skills/other/SKILL.md")), true);
   assert.match(result.stdout, /Git ignores these files[^\n]*\n\.pi\/extensions\/compass\.ts\n$/);
 });
 
-void test("init below the Git root installs next to that compass.json", (t) => {
+void test("installing below the Git root puts everything next to that compass.json", (t) => {
   const repo = fixture(t, { "app/compass.json": '{"version":1}' });
   git(repo, "init", "--quiet");
   const app = join(repo, "app");
-  assert.equal(run(app, ["init"]).status, 0);
+  assert.equal(install(app).status, 0);
   assert.equal(existsSync(join(repo, "compass.json")), false);
   assert.match(runHooks(app, ".codex/hooks.json", "SessionStart", {}), /app\/\.agents\/skills\/compass/);
 });
 
-void test("update replaces the copy with the latest release of the same major version", (t) => {
+void test("update replaces the copy with the latest commit, or changes nothing", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
-  assert.equal(run(repo, ["init"]).status, 0);
+  assert.equal(install(repo).status, 0);
   writeFileSync(join(repo, "docs/principles.md"), principles);
   writeFileSync(join(repo, ".agents/skills/compass/src/stale.mts"), "");
 
-  const release = fixture(t);
-  cpSync(source, join(release, "skills/compass"), { recursive: true });
-  const manifest = join(release, "skills/compass/package.json");
-  writeFileSync(manifest, readFileSync(manifest, "utf8").replace(tool.version, "1.99.0"));
-  git(release, "init", "--quiet");
-  commit(release);
-  const gitConfig = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.file://${release}.insteadOf`, GIT_CONFIG_VALUE_0: tool.homepage };
+  const upstream = join(fixture(t), "compass");
+  const gitConfig = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.file://${upstream}.insteadOf`, GIT_CONFIG_VALUE_0: tool.homepage };
   const update = () => run(repo, ["update"], { command: join(repo, installed), extraEnv: gitConfig });
+  const offline = update();
+  assert.equal(offline.status, 1);
+  assert.match(offline.stderr, /^git clone failed: /);
+  assert.equal(existsSync(join(repo, ".agents/skills/compass/src/stale.mts")), true);
 
-  const missing = update();
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /git clone failed: .*v1 not found/);
-  assert.equal(run(repo, ["--version"], { command: join(repo, installed) }).stdout.trim(), tool.version);
-
-  git(release, "tag", "--no-sign", "v1");
+  for (const path of ["install.mts", "skills"]) {
+    cpSync(join(root, path), join(upstream, path), { recursive: true });
+  }
+  git(upstream, "init", "--quiet");
+  const latest = commit(upstream).slice(0, 7);
   const updated = update();
   assert.equal(updated.status, 0, updated.stderr);
-  assert.match(updated.stdout, new RegExp(`installed \\.agents/skills/compass \\(${tool.version} → 1\\.99\\.0\\)`));
-  assert.equal(run(repo, ["--version"], { command: join(repo, installed) }).stdout.trim(), "1.99.0");
+  assert.match(updated.stdout, new RegExp(`copied {3}\\.agents/skills/compass \\(${tool.version}\\+abc1234 → ${tool.version}\\+${latest}\\)`));
   assert.equal(existsSync(join(repo, ".agents/skills/compass/src/stale.mts")), false);
   assert.equal(readFileSync(join(repo, "docs/principles.md"), "utf8"), principles);
 });
 
-void test("accepting a staged spec keeps the owner's words until the spec exists", (t) => {
-  const repo = fixture(t, { "compass.json": '{"version":1}' });
-  const input = JSON.stringify({ kind: "spec", slug: "session", summary: "Demo", quote: "owner said so", body: "Long contract" });
-  assert.equal(run(repo, ["inbox", "add"], { input }).status, 0);
-  const early = run(repo, ["inbox", "resolve", "spec:session", "--accept"]);
-  assert.equal(early.status, 1);
-  assert.match(early.stderr, /Add "## session" to docs\/specs\/<area>\.md[\s\S]*owner said so[\s\S]*Long contract/);
-  assert.match(run(repo, ["inbox", "list"]).stdout, /spec:session/);
-
-  mkdirSync(join(repo, "docs/specs"), { recursive: true });
-  writeFileSync(join(repo, "docs/specs/app.md"), "## session\n\nLong contract\n");
-  assert.equal(run(repo, ["inbox", "resolve", "spec:session", "--accept"]).status, 0);
-  assert.match(run(repo, ["inbox", "list"]).stdout, /empty/);
-
-  assert.equal(run(repo, ["inbox", "add"], { input: '{"kind":"goal","slug":"ship","summary":"Ship","quote":"by May"}' }).status, 0);
-  assert.match(run(repo, ["inbox", "resolve", "goal:ship", "--accept"]).stdout, /docs\/goals\.md[\s\S]*by May/);
+void test("a new session hears about open inbox candidates, up to five", (t) => {
+  const items = ["one", "two", "three", "four", "five", "six"].map((name) => `- decision ${name}: Keep ${name}`);
+  const cwd = fixture(t, { "compass.json": '{"version":1}', ".compass/inbox.md": `# Inbox\n\n${items.join("\n")}\n` });
+  const { stdout } = run(cwd, ["hook", "session-start"], { input: JSON.stringify({ cwd, sessionId: "s" }) });
+  const { additionalContext } = JSON.parse(stdout) as { additionalContext: string };
+  assert.match(additionalContext, /\n6 open in \.compass\/inbox\.md, [^\n]*:\n- decision one: Keep one\n/);
+  assert.match(additionalContext, /Keep five\n/);
+  assert.doesNotMatch(additionalContext, /Keep six|# Inbox/);
 });
 
 void test("hooks stay silent outside Compass repositories", (t) => {
   const cwd = fixture(t);
-  for (const event of ["session-start", "prompt", "stop"]) {
-    const result = run(cwd, ["hook", event], { input: JSON.stringify({ cwd, prompt: "always use tabs" }) });
+  for (const event of ["session-start", "stop"]) {
+    const result = run(cwd, ["hook", event], { input: JSON.stringify({ cwd }) });
     assert.deepEqual([result.status, result.stdout, result.stderr], [0, "", ""], event);
   }
 });
@@ -339,10 +329,6 @@ void test("hooks answer each host in the shape it accepts", (t) => {
   assert.deepEqual(claude, { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: claude.hookSpecificOutput.additionalContext } });
   const additionalContext = claude.hookSpecificOutput.additionalContext;
   assert.deepEqual(start({ sessionId: "s" }), { additionalContext });
-
-  const prompt = (text: string) => run(cwd, ["hook", "prompt"], { input: JSON.stringify({ cwd, prompt: text }) }).stdout;
-  assert.match(prompt("以后都不用 npm"), /"hookEventName":"UserPromptSubmit"/);
-  assert.equal(prompt("fix the typo"), "");
 });
 
 void test("the stop hook blocks once per turn on invalid records or a broken compass.json", (t) => {
@@ -375,23 +361,24 @@ void test("a missing or old Node.js is reported", (t) => {
   }
 });
 
-void test("the pi and omp extensions nudge once per turn, then let the agent finish", (t) => {
+void test("the pi and omp extensions orient again after compaction and nudge once per turn", (t) => {
   const cwd = fixture(t, { "compass.json": '{"version":1}', "docs/principles.md": broken });
   type Handler = (...args: unknown[]) => unknown;
   const host = () => {
     const handlers = new Map<string, Handler>();
     return {
-      handlers,
       call: (event: string, ...args: unknown[]) => handlers.get(event)?.(...args),
-      api: { on: (event: string, handler: Handler) => handlers.set(event, handler), setLabel() {}, registerCommand() {} },
+      api: { on: (event: string, handler: Handler) => handlers.set(event, handler) },
     };
   };
 
   const forPi = host();
   pi(forPi.api as unknown as Parameters<typeof pi>[0]);
-  for (let turn = 0; turn < 2; turn++) {
-    const opening = forPi.call("before_agent_start", { messageType: "user", prompt: "hi" }, { cwd });
-    assert.equal(opening !== undefined, turn === 0, "orientation belongs to the first prompt only");
+  for (const [turn, oriented] of [true, false, true].entries()) {
+    if (turn === 2) {
+      forPi.call("session_compact");
+    }
+    assert.equal(forPi.call("before_agent_start", {}, { cwd }) !== undefined, oriented);
     assert.match(JSON.stringify(forPi.call("agent_before_settle", { entries: ["kept"] }, { cwd })), /^\{"entries":\["kept",.*malformed H2.*"continue":true\}$/);
     assert.equal(forPi.call("agent_before_settle", { entries: [] }, { cwd }), undefined);
   }
@@ -399,24 +386,10 @@ void test("the pi and omp extensions nudge once per turn, then let the agent fin
   const forOmp = host();
   omp(forOmp.api as unknown as Parameters<typeof omp>[0]);
   const ctx = { cwd, agent: { kind: "main" } };
+  const orient = (kind = "main") => forOmp.call("before_agent_start", { reason: "prompt" }, { cwd, agent: { kind } }) !== undefined;
+  assert.deepEqual([orient("sub"), orient(), orient()], [false, true, false]);
+  forOmp.call("session_compact");
+  assert.equal(orient(), true);
   assert.match(JSON.stringify(forOmp.call("session_stop", { stop_hook_active: false }, ctx)), /"decision":"block"/);
   assert.equal(forOmp.call("session_stop", { stop_hook_active: true }, ctx), undefined);
-});
-
-void test("the omp extension asks for a review only when code changed and records did not", (t) => {
-  const cwd = fixture(t, { "compass.json": '{"version":1}' });
-  const handlers = new Map<string, (...args: unknown[]) => unknown>();
-  omp({ on: (event: string, handler: (...args: unknown[]) => unknown) => handlers.set(event, handler), setLabel() {}, registerCommand() {} } as unknown as Parameters<typeof omp>[0]);
-  const ctx = { cwd, agent: { kind: "main" } };
-  const turn = (...edits: string[]) => {
-    handlers.get("before_agent_start")?.({ reason: "prompt", prompt: "go" }, ctx);
-    for (const input of edits) {
-      handlers.get("tool_result")?.({ toolName: "edit", input: { input }, isError: false }, ctx);
-    }
-    return handlers.get("session_stop")?.({ stop_hook_active: false }, ctx);
-  };
-  const open = (path: string) => `@@:open ${path}\n@@:find\na\n@@:rep\nb\n`;
-  assert.match(JSON.stringify(turn(open("lib/a.py"))), /code changed and no record was reviewed/);
-  assert.equal(turn(open("lib/a.py") + open(join(cwd, "docs/specs/a.md"))), undefined);
-  assert.equal(turn(open("README.md"), open("/elsewhere/a.py"), open("local://plan.txt")), undefined);
 });

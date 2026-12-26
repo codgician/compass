@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../skills/compass/src/main.mjs", import.meta.url));
-const env = { ...process.env };
+const env: NodeJS.ProcessEnv = { ...process.env };
 delete env.GITHUB_STEP_SUMMARY;
 delete env.GITHUB_SHA;
 delete env.GITHUB_SERVER_URL;
@@ -40,20 +40,12 @@ function commit(repo: string, message = "Test snapshot"): string {
   return git(repo, "rev-parse", "HEAD");
 }
 
-function compassWithInput(repo: string, input: string | undefined, ...args: string[]) {
-  const result = spawnSync(process.execPath, [script, ...args, "--repo", repo], {
-    encoding: "utf8",
-    input,
-    env,
-  });
+function compass(repo: string, ...args: string[]) {
+  const result = spawnSync(process.execPath, [script, ...args], { cwd: repo, encoding: "utf8", env });
   if (result.error) {
     throw result.error;
   }
   return result;
-}
-
-function compass(repo: string, ...args: string[]) {
-  return compassWithInput(repo, undefined, ...args);
 }
 
 const principles = "# Principles\n\n## clean-use\n\nLet owners use the session. Limit friction.\n\n- Boundary: Local access\n";
@@ -222,447 +214,116 @@ void test("check counts spec prose but not fenced examples or partial IDs as fac
   assert.match(result.stdout, /^Note: 1 uncited fact: runtime$/m);
 });
 
-void test("diff against an empty base surfaces all records and appends the brief", (t) => {
+void test("check rejects multiple Active goals but ignores examples in code", (t) => {
+  const repo = fixture(t);
+  put(repo, "docs/goals.md", "# Goals\n\n```md\n## Active — Example\n```\n\n## Active — One\n\nDo A.\n\n## Active — Two\n\nDo B.\n");
+  const result = compass(repo, "check");
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), "docs/goals.md:11: multiple Active slices in docs/goals.md; keep at most one Active slice at a time");
+});
+
+void test("check notes specs that no decision governs", (t) => {
+  const repo = fixture(t);
+  put(repo, "docs/specs/session.md", specs);
+  const result = compass(repo, "check");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^Note: 1 ungoverned spec: session$/m);
+});
+
+void test("context lists the active goal and the first sentence of every record", (t) => {
+  const repo = fixture(t);
+  put(repo, "docs/goals.md", "# Goals\n\n## Active — Core\n\n- [ ] Ship.\n");
+  put(repo, "docs/principles.md", principles);
+  put(repo, "docs/facts.md", facts);
+  put(repo, "docs/decisions/open.md", decision("open"));
+  put(repo, "docs/specs/session.md", specs);
+  const result = compass(repo, "context");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, [
+    "Active Goal: ## Active — Core",
+    "Principles (1):", "- clean-use: Let owners use the session.",
+    "Decisions (1):", "- open: **Choice.** Open the session on demand.",
+    "Specs (1):", "- session: Requirement: Open the session on demand.",
+    "Facts (1):", "- obs: The session starts quickly.", "",
+  ].join("\n"));
+});
+
+void test("diff against an empty base lists every record and appends to the job summary", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   const base = commit(repo);
+  put(repo, "docs/goals.md", "# Goals\n");
   put(repo, "docs/principles.md", principles);
   put(repo, "docs/facts.md", facts);
-  put(repo, "docs/decisions/policy.md", decision("policy"));
-  put(repo, "docs/decisions/open.md", decision("open", "facts: [obs]", "specs: [session]", "depends: [policy]", "supersedes: [old]"));
+  put(repo, "docs/decisions/open.md", decision("open", "facts: [obs]", "specs: [session]", "supersedes: [old]"));
   put(repo, "docs/specs/session.md", specs);
   const summary = join(repo, "summary.md");
   writeFileSync(summary, "Previous step.\n\n");
 
-  const result = compass(repo, "diff", "--base", base, "--summary-file", summary);
+  env.GITHUB_STEP_SUMMARY = summary;
+  const result = compass(repo, "diff", "--base", base);
+  delete env.GITHUB_STEP_SUMMARY;
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^# Compass review: Owner Judgment First/);
-  assert.match(result.stdout, /^## Changed Principles & Decisions$/m);
-  assert.match(result.stdout, /\*\*Added\*\* `clean-use` \(`docs\/principles\.md`\) — Let owners use the session\.$/m);
-  assert.match(result.stdout, /\*\*Added\*\* `open` .* — \*\*Choice\.\*\* Open the session on demand\. .*Principles: \[`clean-use`\]\(<docs\/principles\.md#clean-use>\)/);
-  assert.match(result.stdout, /\*\*Added\*\* `open` .*Specs: \[`session`\]\(<docs\/specs\/session\.md#session>\) · Depends: \[`policy`\]\(<docs\/decisions\/policy\.md#policy>\)/);
-  assert.match(result.stdout, /\*\*Added\*\* `obs` \(`docs\/facts\.md`\) — The session starts quickly\.$/m);
-  assert.match(result.stdout, /\*\*Added\*\* `session` \(`docs\/specs\/session\.md`\) — Requirement: Open the session on demand\.$/m);
-  assert.doesNotMatch(result.stdout, /Note: old was not present in base/);
+  assert.equal(result.stdout, [
+    "# Compass review", "",
+    "- **Changed** goals (`docs/goals.md`)",
+    "- **Added** principle `clean-use` (`docs/principles.md`) — Let owners use the session.",
+    "- **Added** decision `open` (`docs/decisions/open.md`) — **Choice.** Open the session on demand. · principles `clean-use`, facts `obs`, specs `session`, supersedes `old`",
+    "- **Added** spec `session` (`docs/specs/session.md`) — Requirement: Open the session on demand.",
+    "- **Added** fact `obs` (`docs/facts.md`) — The session starts quickly.", "",
+  ].join("\n"));
   assert.equal(readFileSync(summary, "utf8"), `Previous step.\n\n${result.stdout}`);
 });
 
-void test("diff requires an actual base and checks the working tree before resolving it", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  commit(repo);
-  const missing = compass(repo, "diff", "--base", "missing-ref");
-  assert.equal(missing.status, 1);
-  assert.equal(missing.stdout, "");
-  assert.match(missing.stderr, /Cannot resolve Compass diff base "missing-ref".*Fetch.*--base <rev>/);
-  const noMergeBase = compass(repo, "diff");
-  assert.equal(noMergeBase.status, 1);
-  assert.equal(noMergeBase.stdout, "");
-  assert.match(noMergeBase.stderr, /Cannot find a merge base for HEAD and origin\/main.*Fetch.*--base <rev>/);
-
-  put(repo, "docs/principles.md", `${principles}\n## Invalid heading\n`);
-  const invalid = compass(repo, "diff", "--base", "missing-ref");
-  assert.equal(invalid.status, 1);
-  assert.match(invalid.stderr, /^docs\/principles\.md:9: malformed H2/);
-  assert.doesNotMatch(invalid.stderr, /Cannot resolve Compass diff base/);
-});
-
-void test("diff keeps former decisions and dropped links visible after a fact edit", (t) => {
+void test("diff asks about unchanged decisions that rely on something edited", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, "docs/principles.md", principles);
   put(repo, "docs/facts.md", facts);
   put(repo, "docs/specs/session.md", specs);
+  put(repo, "docs/decisions/policy.md", decision("policy"));
+  put(repo, "docs/decisions/access.md", decision("access", "facts: [obs]", "depends: [policy]"));
+  put(repo, "docs/decisions/open.md", decision("open", "specs: [session]"));
   put(repo, "docs/decisions/old.md", decision("old", "facts: [obs]"));
-  put(repo, "docs/decisions/removed.md", decision("removed", "facts: [obs]"));
-  put(repo, "docs/decisions/detached.md", decision("detached", "facts: [obs]"));
   const base = commit(repo);
 
   put(repo, "docs/facts.md", facts.replace("quickly", "in under one second"));
+  put(repo, "docs/decisions/policy.md", decision("policy").replace("Keep it local.", "Require confirmation."));
   rmSync(join(repo, "docs/decisions/old.md"));
-  rmSync(join(repo, "docs/decisions/removed.md"));
-  const current = decision("current", "facts: [obs]", "supersedes: [old, unknown]");
-  put(repo, "docs/decisions/current.md", current);
-  put(repo, "docs/decisions/detached.md", decision("detached"));
+  put(repo, "docs/decisions/new.md", decision("new", "facts: [obs]", "supersedes: [old]"));
   const result = compass(repo, "diff", "--base", base);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /\*\*Edited\*\* `obs` \(`docs\/facts\.md`\)/);
-  assert.doesNotMatch(result.stdout, /`session`/);
-  assert.match(result.stdout, /\*\*Retired\*\* `old`/);
-  assert.match(result.stdout, /\*\*Retired\*\* `removed`/);
-  assert.match(result.stdout, /\*\*Added\*\* `current` \(supersedes \[`old`\]\(<docs\/decisions\/old\.md#old>\), `unknown`\)/);
-  assert.match(result.stdout, /Note: unknown was not present in base/);
-  assert.doesNotMatch(result.stdout, /Note: old was not present in base/);
-  const impacts = /### Current\n([\s\S]*?)### Former\n([\s\S]*?)## Fact & Spec changes/.exec(result.stdout);
-  assert.ok(impacts, result.stdout);
-  const [, currentImpacts = "", formerImpacts = ""] = impacts;
-  assert.match(currentImpacts, /`current`.*`obs`/);
-  assert.match(currentImpacts, /`detached`.*\(removed link: obs\)/);
-  assert.doesNotMatch(currentImpacts, /`old`|`removed`/);
-  assert.match(formerImpacts, /`old`.*`obs`/);
-  assert.match(formerImpacts, /`removed`.*`obs`/);
-  assert.doesNotMatch(formerImpacts, /`current`|`detached`/);
+  assert.match(result.stdout, /\*\*Edited\*\* decision `policy`/);
+  assert.match(result.stdout, /\*\*Edited\*\* fact `obs`/);
+  assert.match(result.stdout, /\*\*Removed\*\* decision `old` .* — \*\*Choice\.\*\*/);
+  // `new` was written against the current fact, and nothing `open` relies on changed.
+  assert.match(result.stdout, /still hold\?\n\n[^\n]+\n\n- `access` relies on `obs`, `policy`\n$/);
 });
 
-void test("diff shows added and removed lines when a decision drops a reopen condition", (t) => {
+void test("diff ignores layout changes outside records", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, "docs/principles.md", principles);
-  put(repo, "docs/specs/session.md", specs);
-  put(repo, "docs/decisions/policy.md", decision("policy"));
-  const open = decision("open", "specs: [session]", "depends: [policy]");
-  const before = open.replace("Keep it local.", "Keep it local.\n\n**Reopen if.** Offline use is required.");
-  put(repo, "docs/decisions/open.md", before);
   const base = commit(repo);
-
-  put(repo, "docs/decisions/open.md", open.replace("Keep it local.", "Require local confirmation."));
+  put(repo, "docs/principles.md", principles.replace("# Principles\n", "# Product Principles\n\n"));
   const result = compass(repo, "diff", "--base", base);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /\*\*Edited\*\* `open` .*Specs: \[`session`\]\(<docs\/specs\/session\.md#session>\) · Depends: \[`policy`\]\(<docs\/decisions\/policy\.md#policy>\)\n\n {2}```diff\n/);
-  assert.match(result.stdout, /^ {2}- \*\*Reopen if\.\*\* Offline use is required\.$/m);
-  assert.match(result.stdout, /^ {2}\+ \*\*Choice\.\*\* Open the session on demand\. Require local confirmation\.$/m);
+  assert.match(result.stdout, /^# Compass review\n\nNo records changed\. .*make a lasting choice\?\n$/);
 });
 
-void test("diff flags a decision when its cited spec changes", (t) => {
+void test("diff needs a usable base and valid records on both sides", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, "docs/principles.md", principles);
-  put(repo, "docs/specs/session.md", specs);
-  put(repo, "docs/decisions/open.md", decision("open", "specs: [session]"));
+  put(repo, "docs/decisions/open.md", decision("open").replace("principles: [clean-use]\n", ""));
   const base = commit(repo);
-
-  put(repo, "docs/specs/session.md", specs.replace("on demand", "after approval"));
-  const result = compass(repo, "diff", "--base", base);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /### Current\n\n- .*`open`.* — `session` · governing Decision unchanged — verify clarification vs policy change\n/);
-  assert.match(result.stdout, /^ {2}- - Requirement: Open the session on demand\.$/m);
-  assert.match(result.stdout, /^ {2}\+ - Requirement: Open the session after approval\.$/m);
-});
-
-void test("diff flags dependencies on edited and retired decisions", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/principles.md", principles);
-  const policy = decision("policy");
-  put(repo, "docs/decisions/policy.md", policy);
-  put(repo, "docs/decisions/access.md", decision("access", "depends: [policy]"));
-  put(repo, "docs/decisions/legacy.md", decision("legacy"));
-  put(repo, "docs/decisions/open.md", decision("open", "depends: [legacy]"));
-  const base = commit(repo);
-
-  const editedPolicy = policy.replace("Keep it local.", "Require local confirmation.");
-  rmSync(join(repo, "docs/decisions/legacy.md"));
-  put(repo, "docs/decisions/policy.md", editedPolicy);
   put(repo, "docs/decisions/open.md", decision("open"));
-  const result = compass(repo, "diff", "--base", base);
-  assert.equal(result.status, 0, result.stderr);
-  const impacts = /### Current\n([\s\S]*?)### Former\n/.exec(result.stdout);
-  assert.ok(impacts, result.stdout);
-  const [, currentImpacts = ""] = impacts;
-  assert.match(currentImpacts, /`access`.* — `policy`/);
-  assert.match(currentImpacts, /`open`.* — \(removed link: legacy\)/);
-});
+  assert.match(compass(repo, "diff", "--base", base).stderr, /^Invalid Compass diff base .*\ndocs\/decisions\/open\.md:1: open is missing principles frontmatter/);
+  assert.match(compass(repo, "diff", "--base", "missing").stderr, /^Cannot compare with missing\. Fetch .*--base <rev>/);
+  assert.match(compass(repo, "diff").stderr, /^Cannot compare with origin\/main\./);
 
-void test("diff of unchanged records emits only the owner prompt", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/principles.md", principles);
-  const base = commit(repo);
-  put(repo, "docs/principles.md", principles.replace("# Principles", "# Product Principles"));
-  const result = compass(repo, "diff", "--base", base);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trimEnd().split("\n").length, 2);
-  assert.match(result.stdout, /No Compass records changed\..*change a contract, rely on new external evidence, or make a lasting choice\?/);
-});
-
-void test("diff flags a goals-only edit without reading goals as records", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/goals.md", "# Goals & Scope\n\n## Current Goals\n\nSupport local sessions.\n");
-  const base = commit(repo);
-  put(repo, "docs/goals.md", "# Goals & Scope\n\n## Extensibility Horizon\n\nKeep session boundaries clean.\n");
-
-  const result = compass(repo, "diff", "--base", base);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^## Changed Principles & Decisions\n\n- \*\*Edited\*\* docs\/goals\.md \(Goals & Roadmap updated\)$/m);
-});
-
-void test("diff rejects decisions without required Principles in the base", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/principles.md", principles);
-  const current = decision("open");
-  put(repo, "docs/decisions/open.md", current.replace("principles: [clean-use]\n", ""));
-  const base = commit(repo);
-  put(repo, "docs/decisions/open.md", current);
-
-  const result = compass(repo, "diff", "--base", base);
-  assert.equal(result.status, 1, result.stdout);
-  assert.match(result.stderr, /^Invalid Compass diff base /);
-  assert.match(result.stderr, /docs\/decisions\/open\.md:1: open is missing principles frontmatter/);
-});
-
-void test("history shows an active record's working location and latest committed text", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/specs/session.md", specs);
-  commit(repo, "Add session spec");
-  put(repo, "docs/facts.md", facts);
-  commit(repo, "Record startup observation");
-  put(repo, "docs/specs/session.md", specs.replace("## session", "\n## session").replace("on demand", "after approval"));
-
-  const result = compass(repo, "history", "session");
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^session is active at docs\/specs\/session\.md:4$/m);
-  assert.match(result.stdout, /^[0-9a-f]+ \d{4}-\d{2}-\d{2} Add session spec$/m);
-  assert.match(result.stdout, /Latest recorded text .*:docs\/specs\/session\.md\):\n## session\n\n### Startup\n\n- Requirement: Open the session on demand\./);
-  assert.doesNotMatch(result.stdout, /after approval|Record startup observation/);
-
-  const observation = compass(repo, "history", "obs");
-  assert.equal(observation.status, 0, observation.stderr);
-  assert.match(observation.stdout, /^obs is active at docs\/facts\.md:3$/m);
-  assert.match(observation.stdout, /^[0-9a-f]+ \d{4}-\d{2}-\d{2} Record startup observation$/m);
-  assert.match(observation.stdout, /Latest recorded text .*:docs\/facts\.md\):\n## obs\n\nThe session starts quickly\./);
-  assert.doesNotMatch(observation.stdout, /Add session spec/);
-});
-
-void test("history traces a retired decision through prose edits and shows its active replacement", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/principles.md", principles);
-  const initial = decision("old");
-  put(repo, "docs/decisions/old.md", initial);
-  commit(repo, "Introduce old decision");
-  const revised = initial.replace("Keep it local.", "Use the local console.");
-  put(repo, "docs/decisions/old.md", revised);
-  commit(repo, "Clarify old decision");
-  put(repo, "notes.txt", "Unrelated change.\n");
-  const latest = commit(repo, "Update unrelated notes");
-  rmSync(join(repo, "docs/decisions/old.md"));
-  put(repo, "docs/decisions/new.md", decision("new", "supersedes: [old]"));
-  commit(repo, "Retire old decision");
-  put(repo, "docs/decisions/old-prefix.md", decision("old-prefix"));
-  commit(repo, "Add another decision with the same ID prefix");
-
-  const result = compass(repo, "history", "old");
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /old is not active in docs\/\nReplacement chain: old -> new \(active at docs\/decisions\/new\.md:1\)/);
-  assert.match(result.stdout, /Retire old decision\n[^\n]+ Clarify old decision\n[^\n]+ Introduce old decision\n/);
-  assert.ok(result.stdout.includes(`Latest recorded text (${latest.slice(0, 12)}:docs/decisions/old.md):\n${revised}`), result.stdout);
-  assert.doesNotMatch(result.stdout, /Update unrelated notes|same ID prefix|Keep it local\./);
-});
-
-void test("history traces replacements through multiple retired decision records", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/principles.md", principles);
-  put(repo, "docs/decisions/a.md", decision("a"));
-  commit(repo, "Introduce a");
-  rmSync(join(repo, "docs/decisions/a.md"));
-  put(repo, "docs/decisions/b.md", decision("b", "supersedes: [a]"));
-  commit(repo, "Replace a with b");
-  rmSync(join(repo, "docs/decisions/b.md"));
-  put(repo, "docs/decisions/c.md", decision("c", "supersedes: [b]"));
-  commit(repo, "Replace b with c");
-
-  const result = compass(repo, "history", "a");
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^Replacement chain: a -> b -> c \(active at docs\/decisions\/c\.md:1\)$/m);
-});
-
-void test("history reports working records in an unborn repo and rejects malformed IDs", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/principles.md", principles);
-  const working = compass(repo, "history", "clean-use");
-  assert.equal(working.status, 0, working.stderr);
-  assert.match(working.stdout, /clean-use is active at docs\/principles\.md:3\nNo Git history yet\./);
-
-  const invalid = compass(repo, "history", "clean-use--bad");
+  put(repo, "docs/principles.md", `${principles}\n## Invalid heading\n`);
+  const invalid = compass(repo, "diff", "--base", "missing");
   assert.equal(invalid.status, 1);
-  assert.match(invalid.stderr, /Expected a Compass record ID .*got "clean-use--bad"/);
-});
-
-void test("check rejects multiple Active slices in docs/goals.md", (t) => {
-  const repo = fixture(t);
-  put(repo, "docs/principles.md", principles);
-  put(repo, "docs/goals.md", "# Goals\n\n## Active — Slice 1\n\nDo A.\n\n## Active — Slice 2\n\nDo B.\n");
-  const result = compass(repo, "check");
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /docs\/goals\.md:7: multiple Active slices in docs\/goals\.md/);
-});
-
-void test("diff splits long edited paragraphs by sentence and flags unchanged governing decisions on spec edits", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/principles.md", principles);
-  const longSpec = "## session\n\nFirst long sentence stays completely untouched across this revision so it should not clutter the diff excerpt. Second sentence requires explicit `force: true` before taking over an active user session. Third long sentence also stays untouched across this revision and must remain hidden in the excerpt.\n";
-  put(repo, "docs/specs/session.md", longSpec);
-  put(repo, "docs/decisions/open.md", decision("open", "specs: [session]"));
-  commit(repo, "Add baseline");
-  put(repo, "docs/specs/session.md", longSpec.replace(
-    "Second sentence requires explicit `force: true` before taking over an active user session.",
-    "Second sentence automatically takes over without confirmation."
-  ));
-
-  const result = compass(repo, "diff", "--base", "HEAD");
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /- Second sentence requires explicit `force: true` before taking over an active user session\./);
-  assert.match(result.stdout, /\+ Second sentence automatically takes over without confirmation\./);
-  assert.doesNotMatch(result.stdout, /First long sentence stays completely untouched/);
-  assert.match(result.stdout, /`open`.*`session`.*governing Decision unchanged/);
-});
-
-void test("check and diff flag ungoverned specs and diff shows goals.md changed lines", (t) => {
-  const repo = fixture(t);
-  git(repo, "init", "--quiet");
-  put(repo, "docs/principles.md", principles);
-  put(repo, "docs/goals.md", "# Goals\n\n## Active — Slice 1\n\n- [ ] Ship core.\n\n## Next — Slice 2\n\n- [ ] Ship extras.\n");
-  commit(repo, "Add baseline");
-
-  put(repo, "docs/goals.md", "# Goals\n\n## Done — Slice 1\n\n- [ ] Ship core.\n\n## Active — Slice 2\n\n- [ ] Ship extras.\n");
-  put(repo, "docs/specs/backdoor.md", "## backdoor\n\nSkip checks.\n");
-
-  const checked = compass(repo, "check");
-  assert.equal(checked.status, 0, checked.stderr);
-  assert.match(checked.stdout, /Note: 1 ungoverned spec: backdoor/);
-
-  const diffed = compass(repo, "diff", "--base", "HEAD");
-  assert.equal(diffed.status, 0, diffed.stderr);
-  assert.match(diffed.stdout, /- ## Active — Slice 1/);
-  assert.match(diffed.stdout, /\+ ## Active — Slice 2/);
-  assert.match(diffed.stdout, /backdoor.*ungoverned \(no active Decision cites this Spec\)/);
-});
-
-void test("add decision writes piped prose and refuses to overwrite it", (t) => {
-  const repo = fixture(t);
-  put(repo, "docs/principles.md", principles);
-  put(repo, "docs/facts.md", facts);
-  put(repo, "docs/specs/session.md", specs);
-  const prose = "**Choice.** Use the owner's session.\n\n**Cost & rejected.** No remote fallback.\n";
-  const created = compassWithInput(repo, prose, "add", "decision", "open", "--principles", "clean-use",
-    "--facts", "obs", "--specs", "session", "--date", "2024-02-29");
-  assert.equal(created.status, 0, created.stderr);
-  assert.equal(created.stdout.trim(), "docs/decisions/open.md");
-  const path = join(repo, "docs/decisions/open.md");
-  const expected = `---\ndate: 2024-02-29\nprinciples: [clean-use]\nfacts: [obs]\nspecs: [session]\n---\n\n# open\n\n${prose}`;
-  assert.equal(readFileSync(path, "utf8"), expected);
-  const checked = compass(repo, "check");
-  assert.equal(checked.status, 0, checked.stderr);
-
-  const duplicate = compass(repo, "add", "decision", "open", "--principles", "clean-use");
-  assert.equal(duplicate.status, 1);
-  assert.match(duplicate.stderr, /docs\/decisions\/open\.md already exists/);
-  assert.equal(readFileSync(path, "utf8"), expected);
-});
-
-void test("supersede retires the old file, inherits its references and lists dependents", (t) => {
-  const repo = fixture(t);
-  const dependent = decision("dependent", "depends: [old]");
-  put(repo, "docs/decisions/parent.md", decision("parent"));
-  put(repo, "docs/decisions/old.md", decision("old", "facts: [obs]", "specs: [session]",
-    "depends: [parent]", "supersedes: [earlier]"));
-  put(repo, "docs/decisions/dependent.md", dependent);
-
-  const result = compass(repo, "supersede", "old", "new", "--date", "2024-03-01");
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), "docs/decisions/new.md");
-  assert.match(result.stderr, /Update depends from old to new in:\n- docs\/decisions\/dependent\.md/);
-  assert.equal(existsSync(join(repo, "docs/decisions/old.md")), false);
-  assert.equal(readFileSync(join(repo, "docs/decisions/dependent.md"), "utf8"), dependent);
-  assert.equal(readFileSync(join(repo, "docs/decisions/new.md"), "utf8"), [
-    "---", "date: 2024-03-01", "principles: [clean-use]", "facts: [obs]", "specs: [session]",
-    "depends: [parent]", "supersedes: [old]", "---", "", "# new", "",
-    "**Choice.** TBD.", "", "**Cost & rejected.** TBD.", "",
-  ].join("\n"));
-});
-
-void test("advance refuses unfinished criteria and promotes only the first real Next slice", (t) => {
-  const repo = fixture(t);
-  const text = [
-    "# Goals", "", "## Active — Core", "", "### Exit criteria", "", "- [x] Build.", "- [ ] Verify.", "",
-    "```md", "## Next — Example", "- [ ] Example only.", "```", "",
-    "## Next — Extras", "", "- [ ] Ship extras.", "", "## Next — Polish", "", "- [ ] Polish.", "",
-  ].join("\r\n");
-  put(repo, "docs/goals.md", text);
-  const path = join(repo, "docs/goals.md");
-  const blocked = compass(repo, "advance");
-  assert.equal(blocked.status, 1);
-  assert.match(blocked.stderr, /docs\/goals\.md:8: - \[ \] Verify\./);
-  assert.doesNotMatch(blocked.stderr, /Example only|Ship extras/);
-  assert.equal(readFileSync(path, "utf8"), text);
-
-  const completed = text.replace("- [ ] Verify.", "- [x] Verify.");
-  put(repo, "docs/goals.md", completed);
-  const advanced = compass(repo, "advance");
-  assert.equal(advanced.status, 0, advanced.stderr);
-  assert.equal(readFileSync(path, "utf8"), completed
-    .replace("## Active — Core", "## Done — Core")
-    .replace("## Next — Extras", "## Active — Extras"));
-});
-
-void test("context --json emits active goals and record index for harness adapters", (t) => {
-  const repo = fixture(t);
-  put(repo, "docs/principles.md", "# Principles\n\n## clean-use\n\nKeep usage clear.\n\n- Boundary: Stay lean.\n");
-  put(repo, "docs/goals.md", "# Goals\n\n## Active — Core\n\n- [ ] Ship.\n");
-  put(repo, "docs/decisions/local-only.md", decision("local-only"));
-  const result = compass(repo, "context", "--json");
-  assert.equal(result.status, 0, result.stderr);
-  const ctx = JSON.parse(result.stdout) as {
-    goals: { active: string | null };
-    principles: { id: string }[];
-    decisions: { id: string }[];
-  };
-  assert.equal(ctx.goals.active, "## Active — Core");
-  assert.deepEqual(ctx.principles.map((p) => p.id), ["clean-use"]);
-  assert.deepEqual(ctx.decisions.map((d) => d.id), ["local-only"]);
-});
-
-void test("inbox add deduplicates candidates and resolve --accept writes a valid decision", (t) => {
-  const repo = fixture(t);
-  put(repo, "docs/principles.md", "# Principles\n\n## clean-use\n\nKeep usage clear.\n\n- Boundary: Stay lean.\n");
-  const payload = JSON.stringify([
-    {
-      kind: "decision",
-      slug: "node-test-only",
-      summary: "Use node:test only and forbid Python tests.",
-      principles: ["clean-use"],
-      source: "omp",
-    },
-    {
-      kind: "goal",
-      slug: "skip-hosted-mode",
-      summary: "Keep hosted SaaS out of scope.",
-    },
-  ]);
-  const added = compassWithInput(repo, payload, "inbox", "add");
-  assert.equal(added.status, 0, added.stderr);
-  assert.deepEqual(JSON.parse(added.stdout), {
-    added: ["decision:node-test-only", "goal:skip-hosted-mode"],
-    skipped: [],
-  });
-
-  const dup = compassWithInput(repo, payload, "inbox", "add");
-  assert.equal(dup.status, 0, dup.stderr);
-  assert.deepEqual(JSON.parse(dup.stdout), {
-    added: [],
-    skipped: ["decision:node-test-only", "goal:skip-hosted-mode"],
-  });
-
-  const listed = compass(repo, "inbox", "list", "--json");
-  assert.equal(listed.status, 0, listed.stderr);
-  const items: unknown = JSON.parse(listed.stdout);
-  assert.ok(Array.isArray(items));
-  assert.equal(items.length, 2);
-
-  const accepted = compass(repo, "inbox", "resolve", "decision:node-test-only", "--accept", "--date", "2026-12-12");
-  assert.equal(accepted.status, 0, accepted.stderr);
-  assert.equal(accepted.stdout.trim(), "docs/decisions/node-test-only.md");
-  const checked = compass(repo, "check");
-  assert.equal(checked.status, 0, checked.stderr);
-
-  const rejected = compass(repo, "inbox", "resolve", "goal:skip-hosted-mode", "--reject");
-  assert.equal(rejected.status, 0, rejected.stderr);
-  const empty = compass(repo, "inbox", "list", "--json");
-  assert.deepEqual(JSON.parse(empty.stdout), []);
+  assert.match(invalid.stderr, /^docs\/principles\.md:9: malformed H2/);
 });

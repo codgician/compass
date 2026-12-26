@@ -1,18 +1,13 @@
-import { errorMessage, findProject, launcher } from "./config.mts";
-import { loadInbox } from "./inbox.mts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { errorMessage, findProject, ifPresent, launcher } from "./config.mts";
 import { activeGoal, checkProject } from "./records.mts";
 
 // Every agent integration asks these functions what to say; only the delivery differs per host.
 
-const standingIntent =
-  /\b(?:always|never|must|default to|standardize|only use|drop|retire|supersede|do not use|don't use|no longer|sole|unique)\b|(?:当作唯一|作为唯一|不要依赖|不再|统一采用|长期|原则|规则|彻底去除|以后都|一律|收口)/i;
-const maxErrors = 20;
+const inbox = ".compass/inbox.md";
 
-export function statesStandingIntent(prompt: string): boolean {
-  return standingIntent.test(prompt);
-}
-
-/** Orientation for a new session, or undefined outside a Compass repository. */
+/** Orientation for a new or compacted session, or undefined outside a Compass repository. */
 export function sessionStart(cwd: string): string | undefined {
   try {
     const project = findProject(cwd);
@@ -24,29 +19,17 @@ export function sessionStart(cwd: string): string | undefined {
     if (goal) {
       lines.push(`Current goal: ${goal.replace(/^#+\s*/, "")}`);
     }
-    const inbox = loadInbox(project);
-    if (inbox.length) {
-      const preview = inbox.slice(0, 5).map(({ id, summary }) => `${id} (${summary})`).join("; ");
-      lines.push(`Inbox: ${String(inbox.length)} pending: ${preview}${inbox.length > 5 ? "; …" : ""}. Ask the owner to accept or reject them when it fits the task.`);
+    const candidates = ifPresent(() => readFileSync(join(project.repo, inbox), "utf8"))?.match(/^- .+/gm) ?? [];
+    if (candidates.length) {
+      lines.push(`${String(candidates.length)} open in ${inbox}, for the owner to settle when it fits the task:`, ...candidates.slice(0, 5));
     }
-    lines.push(`Before changing behavior, use the compass skill. CLI: ${launcher}`);
+    lines.push(
+      "Before changing behavior, use the compass skill. When the owner states a lasting choice, constraint or promise, or approves one you proposed, record it before you finish.",
+      `CLI: ${launcher}`,
+    );
     return lines.join("\n");
   } catch (error) {
     return `[Compass] ${errorMessage(error)}`;
-  }
-}
-
-/** A reminder when the user's message may set a lasting constraint. */
-export function promptHint(cwd: string, prompt: string): string | undefined {
-  if (!statesStandingIntent(prompt)) {
-    return undefined;
-  }
-  try {
-    const project = findProject(cwd);
-    return project && `[Compass] This message may set a lasting constraint, choice or boundary. If it does, update the matching record in ${project.root}/ or stage it with \`${launcher} inbox add\` (JSON on stdin) rather than only acknowledging it. Otherwise ignore this note.`;
-  } catch {
-    // sessionStart and stopProblem report a broken compass.json.
-    return undefined;
   }
 }
 
@@ -55,57 +38,36 @@ export function stopProblem(cwd: string): string | undefined {
   let errors: string[];
   try {
     const project = findProject(cwd);
-    if (!project) {
-      return undefined;
-    }
-    errors = checkProject(project).graph.errors;
+    errors = project ? checkProject(project).errors : [];
   } catch (error) {
     errors = [errorMessage(error)];
   }
-  if (!errors.length) {
-    return undefined;
-  }
-  const shown = errors.slice(0, maxErrors);
-  if (errors.length > maxErrors) {
-    shown.push(`… and ${String(errors.length - maxErrors)} more`);
-  }
-  return `[Compass] The records do not pass \`compass check\`:\n${shown.join("\n")}\nFix them and run \`${launcher} check\`. If you did not cause this and the task does not cover it, tell the user instead of changing the records.`;
+  return errors.length
+    ? `[Compass] The records do not pass \`compass check\`:\n${errors.slice(0, 20).join("\n")}\nFix them and run \`${launcher} check\`. If you did not cause this and the task does not cover it, tell the user instead of changing the records.`
+    : undefined;
 }
 
-export const hookEvents = {
-  "session-start": "SessionStart",
-  prompt: "UserPromptSubmit",
-  stop: "Stop",
-} as const;
-export type HookEvent = keyof typeof hookEvents;
-
 /** Answer one command hook: host JSON on stdin in, host JSON (or nothing) out. */
-export function answerHook(event: HookEvent, input: string): string | undefined {
-  const parsed: unknown = input.trim() ? JSON.parse(input) : {};
-  const payload = new Map(Object.entries(parsed ?? {}));
-  const text = (key: string) => {
-    const value: unknown = payload.get(key);
-    return typeof value === "string" ? value : "";
-  };
-  const cwd = text("cwd") || process.cwd();
+export function answerHook(event: string, input: string): string | undefined {
+  const parsed: unknown = JSON.parse(input.trim() || "{}");
+  const payload = new Map<string, unknown>(Object.entries(parsed ?? {}));
   // Copilot sends camelCase fields to the hooks in .github/hooks. Copilot CLI also runs those in .claude/settings.json,
   // with Claude Code's fields; leave these unanswered, or every message would appear twice.
   const copilot = payload.has("sessionId");
   if (!copilot && process.env.COPILOT_HOOK_DEPTH) {
     return undefined;
   }
+  const from = payload.get("cwd");
+  const cwd = typeof from === "string" ? from : process.cwd();
 
   if (event === "stop") {
     // One nudge per turn: a model that cannot fix the records must still be able to finish.
     const reason = payload.get("stop_hook_active") === true ? undefined : stopProblem(cwd);
     return reason && JSON.stringify({ decision: "block", reason });
   }
-  const context = event === "prompt" ? promptHint(cwd, text("prompt")) : sessionStart(cwd);
-  if (!context) {
-    return undefined;
-  }
+  const additionalContext = sessionStart(cwd);
   // Copilot reads only the flat field, and Codex rejects output that has fields it does not know.
-  return JSON.stringify(copilot
-    ? { additionalContext: context }
-    : { hookSpecificOutput: { hookEventName: hookEvents[event], additionalContext: context } });
+  return additionalContext && JSON.stringify(copilot
+    ? { additionalContext }
+    : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } });
 }

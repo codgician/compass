@@ -1,485 +1,295 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { ifPresent, type Project } from "./config.mts";
 
-export type Kind = "p" | "f" | "d" | "s";
+/** The kind of record that each decision key refers to. `supersedes` names retired decisions, the others active records. */
+const referenceKinds = {
+  principles: "principle",
+  facts: "fact",
+  specs: "spec",
+  depends: "decision",
+  supersedes: "decision",
+} as const;
+const fieldNames = {
+  principle: { required: ["Boundary"], optional: [] },
+  fact: { required: ["Context", "Evidence"], optional: ["Probe"] },
+} as const;
+
 export type ReferenceKey = keyof typeof referenceKinds;
-type Reference = { id: string; line: number };
+export type Kind = keyof typeof fieldNames | "decision" | "spec";
 export type CompassRecord = {
   id: string;
   kind: Kind;
   path: string;
   line: number;
-  text?: string;
-  lead?: string;
-  refs?: Partial<Record<ReferenceKey, Reference[]>>;
+  text: string;
+  /** The first sentence. */
+  lead: string;
+  refs: { key: ReferenceKey; id: string; line: number }[];
 };
 export type Source = { path: string; kind: Kind; text: string };
 export type Graph = {
   records: Map<string, CompassRecord>;
   errors: string[];
-  hasDecisions: boolean;
+  /** Every ID-like word in the prose of specs, which may cite facts. */
+  specWords: Set<string>;
 };
-type ParseOptions = {
-  keepContent?: true | string | undefined;
-  onlyId?: string | undefined;
-  citedFacts?: Set<string> | undefined;
-};
+type Fail = (index: number, message: string) => void;
 
-export const ledgers = ({ principles, facts }: Project) => [[principles, "p"], [facts, "f"]] as const;
-export const recordDirs = ({ decisions, specs }: Project) => [[decisions, "d"], [specs, "s"]] as const;
-export const idPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const identifierPattern = /(?<![\w-])[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])/g;
-const metadataPattern = /^- ([^:]+):[ \t]*(.*)$/s;
-const requiredFields = {
-  p: ["Boundary"],
-  f: ["Context", "Evidence"],
-} as const;
-const optionalFields: Record<"p" | "f", readonly string[]> = {
-  p: [],
-  f: ["Probe"],
-};
-export const referenceKinds = {
-  principles: "p",
-  facts: "f",
-  specs: "s",
-  depends: "d",
-  supersedes: "d",
-} as const;
-const kindNames = { p: "principle", f: "fact", d: "decision", s: "spec" } as const;
-export const dependencyKeys = ["principles", "facts", "specs", "depends"] as const;
-const noReferences: readonly Reference[] = [];
+const idPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const fieldPattern = /^- ([^:]+):[ \t]*(.*)$/;
 
-export function references(record: CompassRecord, key: ReferenceKey): readonly Reference[] {
-  return record.refs?.[key] ?? noReferences;
+export function splitLines(text: string): string[] {
+  return text.split(/\r\n|\n|\r/);
 }
 
-function diagnostic(graph: Graph, path: string, line: number, message: string): void {
-  graph.errors.push(`${path}:${String(line)}: ${message}`);
-}
-
-function registerRecord(graph: Graph, record: CompassRecord): boolean {
-  const { id, path, line } = record;
-  const previous = graph.records.get(id);
-  if (previous) {
-    diagnostic(graph, path, line, `duplicate ID ${id} (first defined at ${previous.path}:${String(previous.line)})`);
-    return false;
-  }
-  graph.records.set(id, record);
-  return true;
-}
-
-export function validDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-")) {
-    return false;
-  }
+function validDate(value: string): boolean {
   const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
 
-export function decisionPath({ decisions }: Project, id: string): string {
-  return `${decisions}/${id}.md`;
-}
-
-export function referenceError(key: ReferenceKey, id: string): string | undefined {
-  if (!idPattern.test(id)) {
-    return `${key} expects lowercase kebab-case IDs; got ${JSON.stringify(id)}`;
-  }
-  return undefined;
-}
-
-function parseReferences(
-  graph: Graph,
-  record: CompassRecord,
-  key: ReferenceKey,
-  line: number,
-  value: string,
-): Reference[] {
-  const refs: Reference[] = [];
-  for (const token of value.split(",")) {
-    const id = token.trim();
-    const error = referenceError(key, id);
-    if (error) {
-      diagnostic(graph, record.path, line, error);
-    } else {
-      refs.push({ id, line });
-    }
-  }
-  return refs;
-}
-
-function parseMetadata(
-  graph: Graph,
-  record: CompassRecord,
-  required: readonly string[],
-  lines: string[],
-  start: number,
-  end: number,
-): void {
-  const seen = new Set<string>();
-  for (let i = start; i < end; i++) {
-    const [, key = "", rawValue = ""] = metadataPattern.exec(lines[i] ?? "") ?? [];
-    if (seen.has(key)) {
-      diagnostic(graph, record.path, i + 1, `duplicate metadata key ${key}`);
-      continue;
-    }
-    seen.add(key);
-    const value = rawValue.trim();
-    if (!required.includes(key) && !(record.kind === "f" && optionalFields.f.includes(key))) {
-      diagnostic(graph, record.path, i + 1, `unknown metadata key ${key}`);
-    } else if (key === "Context") {
-      const date = /^([^;]+);\s*\S/.exec(value)?.[1];
-      if (!date || !validDate(date)) {
-        diagnostic(graph, record.path, i + 1, "Context must be a valid calendar date (YYYY-MM-DD) followed by ';' and a scope");
+/** Indexes of the lines in code fences, including the fences themselves. */
+function fencedLines(lines: string[], unclosed?: Fail): Set<number> {
+  const fenced = new Set<number>();
+  let open: { marks: string; index: number } | undefined;
+  for (const [index, line] of lines.entries()) {
+    const [, marks = "", rest = ""] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (open) {
+      fenced.add(index);
+      if (marks.startsWith(open.marks) && !rest.trim()) {
+        open = undefined;
       }
-    } else if (!value) {
-      diagnostic(graph, record.path, i + 1, `${key} must not be empty`);
+    } else if (marks && !(marks.startsWith("`") && rest.includes("`"))) {
+      fenced.add(index);
+      open = { marks, index };
     }
   }
-  for (const key of required) {
-    if (!seen.has(key)) {
-      diagnostic(graph, record.path, record.line, `${record.id} is missing ${key} metadata`);
-    }
+  if (open) {
+    unclosed?.(open.index, "unclosed code fence");
+  }
+  return fenced;
+}
+
+/** The first sentence between two lines, skipping blank lines, headings and code, or undefined without prose. */
+function leadSentence(lines: string[], fenced: Set<number>, start: number, end: number): string | undefined {
+  const isText = (index: number) => index < end && !!lines[index]?.trim() && !fenced.has(index);
+  let first = start;
+  while (first < end && (!isText(first) || /^ {0,3}#{1,6}(?=[ \t]|$)/.test(lines[first] ?? ""))) {
+    first++;
+  }
+  let last = first;
+  while (isText(last)) {
+    last++;
+  }
+  const paragraph = lines.slice(first, last).join(" ").trim().replace(/\s+/g, " ").replace(/^(?:[-+*]|\d+[.)])\s+/, "");
+  return paragraph ? /^.*?[.!?](?=\s|$)/.exec(paragraph)?.[0] ?? paragraph : undefined;
+}
+
+function addRecord(graph: Graph, record: CompassRecord, fail: Fail): void {
+  const previous = graph.records.get(record.id);
+  if (previous) {
+    fail(record.line - 1, `duplicate ID ${record.id} (first defined at ${previous.path}:${String(previous.line)})`);
+  } else {
+    graph.records.set(record.id, record);
   }
 }
 
-function* markdownLines(
-  lines: string[],
-  start = 0,
-  fenced?: Set<number>,
-  unclosed?: (line: number) => void,
-): Iterable<number> {
-  let fence: { marker: string; length: number; line: number } | undefined;
-  for (let i = start; i < lines.length; i++) {
-    const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[i] ?? "");
-    const markers = delimiter?.[1];
-    const suffix = delimiter?.[2] ?? "";
-    if (fence) {
-      fenced?.add(i);
-      if (markers && markers.charAt(0) === fence.marker && markers.length >= fence.length && !suffix.trim()) {
-        fence = undefined;
-      }
-    } else if (markers && (markers.startsWith("~") || !suffix.includes("`"))) {
-      fence = { marker: markers.charAt(0), length: markers.length, line: i + 1 };
-      fenced?.add(i);
-    } else {
-      yield i;
-    }
-  }
-  if (fence) {
-    unclosed?.(fence.line);
-  }
-}
-
-function leadSentence(lines: string[], fenced: Set<number>, start: number, end: number): string {
-  let stop = start + 1;
-  while (stop < end && lines[stop]?.trim() && !fenced.has(stop)) {
-    stop++;
-  }
-  const paragraph = lines.slice(start, stop).join(" ").trim().replace(/\s+/g, " ");
-  return paragraph.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? paragraph;
-}
-
-function parseDecision(graph: Graph, { path, text }: Source, { keepContent, onlyId }: ParseOptions): void {
-  const id = path.slice(path.lastIndexOf("/") + 1, -3);
-  if (!idPattern.test(id)) {
-    diagnostic(graph, path, 1, "invalid decision filename; expected a lowercase kebab-case slug followed by .md");
-    return;
-  }
-  if (onlyId && id !== onlyId) {
-    return;
-  }
-
-  const lines = text.split(/\r\n|\n|\r/);
-  if (lines[0] !== "---") {
-    diagnostic(graph, path, 1, "decision frontmatter must start with '---' on line 1");
-    return;
-  }
+function parseDecision(graph: Graph, path: string, lines: string[], fail: Fail): void {
+  const id = basename(path, ".md");
   const close = lines.indexOf("---", 1);
+  if (!idPattern.test(id)) {
+    fail(0, "invalid decision filename; expected a lowercase kebab-case slug followed by .md");
+    return;
+  }
+  if (lines[0] !== "---") {
+    fail(0, "decision frontmatter must start with '---' on line 1");
+    return;
+  }
   if (close === -1) {
-    diagnostic(graph, path, 1, "unclosed decision frontmatter; expected closing '---'");
+    fail(0, "unclosed decision frontmatter; expected closing '---'");
     return;
   }
 
-  const record: CompassRecord = { id, kind: "d", path, line: 1 };
-  if (!registerRecord(graph, record)) {
-    return;
-  }
+  const refs: CompassRecord["refs"] = [];
   const seen = new Set<string>();
-  for (let i = 1; i < close; i++) {
-    const field = /^([^:\s]+):(?:[ \t]+(.*))?$/.exec(lines[i] ?? "");
-    if (!field) {
-      diagnostic(graph, path, i + 1, "frontmatter fields must be single-line 'key: value' entries");
-      continue;
-    }
-    const [, key = "", rawValue = ""] = field;
-    if (seen.has(key)) {
-      diagnostic(graph, path, i + 1, `duplicate frontmatter key ${key}`);
-      continue;
-    }
-    seen.add(key);
+  for (let index = 1; index < close; index++) {
+    const [, key, rawValue = ""] = /^([^:\s]+):(?:[ \t]+(.*))?$/.exec(lines[index] ?? "") ?? [];
     const value = rawValue.trim();
-    if (key === "date") {
+    if (key === undefined) {
+      fail(index, "frontmatter fields must be single-line 'key: value' entries");
+    } else if (seen.has(key)) {
+      fail(index, `duplicate frontmatter key ${key}`);
+    } else if (key === "date") {
       if (!validDate(value)) {
-        diagnostic(graph, path, i + 1, "date must be a valid calendar date (YYYY-MM-DD)");
+        fail(index, "date must be a valid calendar date (YYYY-MM-DD)");
       }
     } else if (Object.hasOwn(referenceKinds, key)) {
       const list = /^\[(.*)\]$/.exec(value)?.[1]?.trim();
       if (!list || list.endsWith(",")) {
-        diagnostic(graph, path, i + 1, `${key} must be a non-empty inline list without a trailing comma`);
-      } else {
-        const ref = key as ReferenceKey;
-        (record.refs ??= {})[ref] = parseReferences(graph, record, ref, i + 1, list);
+        fail(index, `${key} must be a non-empty inline list without a trailing comma`);
+      }
+      for (const reference of list ? list.split(",").map((part) => part.trim()) : []) {
+        if (idPattern.test(reference)) {
+          refs.push({ key: key as ReferenceKey, id: reference, line: index + 1 });
+        } else {
+          fail(index, `${key} expects lowercase kebab-case IDs; got ${JSON.stringify(reference)}`);
+        }
       }
     } else {
-      diagnostic(graph, path, i + 1, `unknown frontmatter key ${key}`);
+      fail(index, `unknown frontmatter key ${key}`);
     }
+    seen.add(key ?? "");
   }
   for (const key of ["date", "principles"]) {
     if (!seen.has(key)) {
-      diagnostic(graph, path, 1, `${id} is missing ${key} frontmatter`);
+      fail(0, `${id} is missing ${key} frontmatter`);
     }
   }
 
-  let start = close + 1;
-  while (start < lines.length && !lines[start]?.trim()) {
-    start++;
-  }
-  const heading = lines[start] ?? "";
-  if (!/^#[ \t]+(.+?)\s*$/.test(heading) || heading.slice(1).trim() !== id) {
-    diagnostic(graph, path, Math.min(start + 1, lines.length), `decision body must start with '# ${id}'`);
+  const title = lines.findIndex((line, index) => index > close && line.trim());
+  if (/^#[ \t]+(.+?)\s*$/.exec(lines[title] ?? "")?.[1] !== id) {
+    fail(title === -1 ? lines.length - 1 : title, `decision body must start with '# ${id}'`);
     return;
   }
-
-  const retainContent = keepContent === true || keepContent === id;
-  const fenced = retainContent ? new Set<number>() : undefined;
-  let prose: number | undefined;
-  for (const i of markdownLines(lines, start + 1, fenced, (line) => {
-    diagnostic(graph, path, line, "unclosed code fence");
-  })) {
-    const line = lines[i] ?? "";
-    if (prose === undefined && line.trim() && !/^ {0,3}#{1,6}(?=[ \t]|$)/.test(line)) {
-      prose = i;
-    }
+  const lead = leadSentence(lines, fencedLines(lines, fail), title + 1, lines.length);
+  if (lead === undefined) {
+    fail(title, `${id} must have a non-empty prose body`);
   }
-  if (prose === undefined) {
-    diagnostic(graph, path, start + 1, `${id} must have a non-empty prose body`);
-  }
-  if (fenced) {
-    let end = lines.length;
-    while (end > start + 1 && !lines[end - 1]?.trim()) {
-      end--;
-    }
-    record.text = lines.slice(0, end).join("\n");
-    if (prose !== undefined) {
-      record.lead = leadSentence(lines, fenced, prose, end);
-    }
-  }
+  addRecord(graph, { id, kind: "decision", path, line: 1, text: lines.join("\n").trimEnd(), lead: lead ?? "", refs }, fail);
 }
 
-function parseSource(
-  graph: Graph,
-  { path, kind, text }: Source,
-  { keepContent, onlyId, citedFacts }: ParseOptions,
-): void {
-  if (kind === "d") {
-    parseDecision(graph, { path, kind, text }, { keepContent, onlyId });
-    return;
+/** Check the `- Key: Value` lines that end a principle or fact, and return where they start. */
+function parseFields(kind: keyof typeof fieldNames, id: string, lines: string[], start: number, end: number, fail: Fail): number {
+  const { required, optional } = fieldNames[kind];
+  let first = end;
+  while (first > start && fieldPattern.test(lines[first - 1] ?? "")) {
+    first--;
   }
-  const required = kind === "s" ? undefined : requiredFields[kind];
-  const lines = text.split(/\r\n|\n|\r/);
-  const fenced = new Set<number>();
-  let heading: { id: string; index: number } | undefined;
-
-  function finish(end: number): void {
-    if (!heading || (onlyId && heading.id !== onlyId)) {
-      return;
+  const seen = new Set<string>();
+  for (let index = first; index < end; index++) {
+    const [, key = "", rawValue = ""] = fieldPattern.exec(lines[index] ?? "") ?? [];
+    const value = rawValue.trim();
+    if (seen.has(key)) {
+      fail(index, `duplicate metadata key ${key}`);
+    } else if (![...required, ...optional].some((name) => name === key)) {
+      fail(index, `unknown metadata key ${key}`);
+    } else if (key === "Context" && !validDate(/^([^;]+);\s*\S/.exec(value)?.[1] ?? "")) {
+      fail(index, "Context must be a valid calendar date (YYYY-MM-DD) followed by ';' and a scope");
+    } else if (!value) {
+      fail(index, `${key} must not be empty`);
     }
-    const { id, index } = heading;
-    const record: CompassRecord = { id, kind, path, line: index + 1 };
-    if (!registerRecord(graph, record)) {
-      return;
-    }
-    let start = index + 1;
-    while (start < end && !lines[start]?.trim()) {
-      start++;
-    }
-    while (end > start && !lines[end - 1]?.trim()) {
-      end--;
-    }
-    const retainContent = keepContent === true || keepContent === id;
-    if (retainContent) {
-      record.text = lines.slice(start, end).join("\n");
-    }
-
-    if (required === undefined) {
-      if (start === end) {
-        diagnostic(graph, path, record.line, `${id} must have a non-empty body`);
-      }
-      if (retainContent) {
-        while (start < end) {
-          const line = lines[start] ?? "";
-          if (line.trim() && !fenced.has(start) && !/^ {0,3}#{3,6}(?=[ \t]|$)/.test(line)) {
-            break;
-          }
-          start++;
-        }
-        if (start < end) {
-          record.lead = leadSentence(lines, fenced, start, end).replace(/^(?:[-+*]|\d+[.)])\s+/, "");
-        }
-      }
-      return;
-    }
-    let metadataStart = end;
-    while (metadataStart > start && !fenced.has(metadataStart - 1) && metadataPattern.test(lines[metadataStart - 1] ?? "")) {
-      metadataStart--;
-    }
-    parseMetadata(graph, record, required, lines, metadataStart, end);
-    while (start < metadataStart && (!lines[start]?.trim() || fenced.has(start))) {
-      start++;
-    }
-    if (start === metadataStart) {
-      diagnostic(graph, path, record.line, `${id} must have non-empty prose before metadata`);
-    } else if (retainContent) {
-      record.lead = leadSentence(lines, fenced, start, metadataStart);
+    seen.add(key);
+  }
+  for (const key of required) {
+    if (!seen.has(key)) {
+      fail(start - 1, `${id} is missing ${key} metadata`);
     }
   }
+  return first;
+}
 
-  for (const i of markdownLines(lines, 0, fenced, (line) => {
-    diagnostic(graph, path, line, "unclosed code fence");
-  })) {
-    const line = lines[i] ?? "";
-    if (kind === "s" && citedFacts) {
-      // Fact ledgers are loaded before the spec directories.
-      for (const [id] of line.matchAll(identifierPattern)) {
-        if (graph.records.get(id)?.kind === "f") {
-          citedFacts.add(id);
-        }
-      }
-    }
-    const h2 = /^ {0,3}##(?=[ \t]|$)/.exec(line);
-    if (!h2) {
+/** Parse a file whose `## <id>` headings each start a record. */
+function parseSections(graph: Graph, path: string, kind: Exclude<Kind, "decision">, lines: string[], fail: Fail): void {
+  const fenced = fencedLines(lines, fail);
+  const headings: number[] = [];
+  for (const [index, line] of lines.entries()) {
+    if (fenced.has(index)) {
       continue;
     }
-    const id = line.slice(h2[0].length).trim();
-    finish(i);
-    if (!idPattern.test(id)) {
-      diagnostic(graph, path, i + 1, `malformed H2; expected a lowercase kebab-case record ID, got ${JSON.stringify(id)}`);
-      heading = undefined;
-    } else {
-      heading = { id, index: i };
+    if (/^ {0,3}##(?=[ \t]|$)/.test(line)) {
+      headings.push(index);
+    }
+    if (kind === "spec") {
+      for (const [word] of line.matchAll(/(?<![\w-])[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])/g)) {
+        graph.specWords.add(word);
+      }
     }
   }
-  finish(lines.length);
+  for (const [position, index] of headings.entries()) {
+    const id = (lines[index] ?? "").trimStart().slice(2).trim();
+    if (!idPattern.test(id)) {
+      fail(index, `malformed H2; expected a lowercase kebab-case record ID, got ${JSON.stringify(id)}`);
+      continue;
+    }
+    let end = headings[position + 1] ?? lines.length;
+    while (!lines[end - 1]?.trim()) {
+      end--;
+    }
+    const lead = leadSentence(lines, fenced, index + 1, kind === "spec" ? end : parseFields(kind, id, lines, index + 1, end, fail));
+    if (lead === undefined) {
+      fail(index, `${id} must have non-empty prose${kind === "spec" ? "" : " before metadata"}`);
+    }
+    const text = lines.slice(index + 1, end).join("\n").trimStart();
+    addRecord(graph, { id, kind, path, line: index + 1, text, lead: lead ?? "", refs: [] }, fail);
+  }
 }
 
-export function loadGraph(sources: Iterable<Source>, options: ParseOptions = {}): Graph {
-  const graph: Graph = { records: new Map(), errors: [], hasDecisions: false };
-  for (const source of sources) {
-    if (source.kind === "d") {
-      graph.hasDecisions = true;
+export function loadGraph(sources: Iterable<Source>): Graph {
+  const graph: Graph = { records: new Map(), errors: [], specWords: new Set() };
+  for (const { path, kind, text } of sources) {
+    const fail: Fail = (index, message) => {
+      graph.errors.push(`${path}:${String(index + 1)}: ${message}`);
+    };
+    if (kind === "decision") {
+      parseDecision(graph, path, splitLines(text), fail);
+    } else {
+      parseSections(graph, path, kind, splitLines(text), fail);
     }
-    parseSource(graph, source, options);
   }
   return graph;
 }
 
-function validateActiveDecisions(graph: Graph): void {
-  for (const record of graph.records.values()) {
-    if (record.kind !== "d") {
-      continue;
-    }
-    for (const { id, line } of references(record, "supersedes")) {
-      const target = graph.records.get(id);
-      if (target?.kind === "d") {
-        diagnostic(graph, record.path, line, `superseded decision '${id}' must be removed from active ${record.path.slice(0, record.path.lastIndexOf("/") + 1)}`);
-      } else if (target) {
-        diagnostic(graph, record.path, line, `supersedes references ${id}, which is not a decision`);
-      }
-    }
-    for (const key of dependencyKeys) {
-      for (const { id, line } of references(record, key)) {
-        const target = graph.records.get(id);
-        if (!target) {
-          diagnostic(graph, record.path, line, `${key} references missing record ${id}`);
-        } else if (target.kind !== referenceKinds[key]) {
-          diagnostic(graph, record.path, line, `${key} references ${id}, which is not a ${kindNames[referenceKinds[key]]}`);
-        } else if (id === record.id) {
-          diagnostic(graph, record.path, line, `depends cannot reference itself (${id})`);
-        }
-      }
-    }
-  }
-}
-
-export function* workingSources(project: Project, selected?: Kind): Iterable<Source> {
-  for (const [path, kind] of ledgers(project)) {
-    if (selected && selected !== kind) {
-      continue;
-    }
-    const text = ifPresent(() => readFileSync(resolve(project.repo, path), "utf8"));
+function* workingSources({ repo, principles, facts, decisions, specs }: Project): Iterable<Source> {
+  for (const [path, kind] of [[principles, "principle"], [facts, "fact"]] as const) {
+    const text = ifPresent(() => readFileSync(resolve(repo, path), "utf8"));
     if (text !== undefined) {
       yield { path, kind, text };
     }
   }
-  for (const [dir, kind] of recordDirs(project)) {
-    if (selected && selected !== kind) {
-      continue;
-    }
-    const files = ifPresent(() => readdirSync(resolve(project.repo, dir), { withFileTypes: true }));
-    if (!files) {
-      continue;
-    }
-    const names = files.filter((file) => file.isFile() && file.name.endsWith(".md")).map((file) => file.name).sort();
-    for (const name of names) {
-      const path = `${dir}/${name}`;
-      yield { path, kind, text: readFileSync(resolve(project.repo, path), "utf8") };
+  for (const [dir, kind] of [[decisions, "decision"], [specs, "spec"]] as const) {
+    const files = ifPresent(() => readdirSync(resolve(repo, dir), { withFileTypes: true })) ?? [];
+    for (const name of files.filter((file) => file.isFile() && file.name.endsWith(".md")).map((file) => file.name).sort()) {
+      yield { path: `${dir}/${name}`, kind, text: readFileSync(resolve(repo, dir, name), "utf8") };
     }
   }
 }
 
-export const goalState = /^( {0,3}##[ \t]+)(Active|Next)\b/i;
-
-/** Locate goal slices and the unchecked criteria of Active ones, all as line indexes. */
-export function scanGoals(lines: string[]) {
-  const active: number[] = [];
-  const unchecked: number[] = [];
-  let next: number | undefined;
-  let inActive = false;
-  for (const index of markdownLines(lines)) {
-    const line = lines[index] ?? "";
-    if (/^ {0,3}#{1,2}(?=[ \t]|$)/.test(line)) {
-      const state = goalState.exec(line)?.[2]?.toLowerCase();
-      inActive = state === "active";
-      if (inActive) {
-        active.push(index);
-      }
-      if (state === "next") {
-        next ??= index;
-      }
-    } else if (inActive && /^[ \t]*- \[ \](?=[ \t]|$)/.test(line)) {
-      unchecked.push(index);
-    }
-  }
-  return { active, next, unchecked };
+/** Indexes of the `## Active` headings in goals.md. */
+function activeHeadings(lines: string[]): number[] {
+  const fenced = fencedLines(lines);
+  return [...lines.keys()].filter((index) => !fenced.has(index) && /^ {0,3}##[ \t]+Active\b/i.test(lines[index] ?? ""));
 }
 
-export function activeGoal({ repo, goals }: Project): string | undefined {
-  const lines = ifPresent(() => readFileSync(resolve(repo, goals), "utf8"))?.split(/\r\n|\n|\r/) ?? [];
-  const [index] = scanGoals(lines).active;
+function goalLines({ repo, goals }: Project): string[] {
+  return splitLines(ifPresent(() => readFileSync(resolve(repo, goals), "utf8")) ?? "");
+}
+
+export function activeGoal(project: Project): string | undefined {
+  const lines = goalLines(project);
+  const [index] = activeHeadings(lines);
   return index === undefined ? undefined : lines[index]?.trim();
 }
 
-/** Load and validate the working tree. Problems are in `graph.errors`. */
-export function checkProject(project: Project, options?: ParseOptions): { graph: Graph; citedFacts: Set<string> } {
-  const citedFacts = new Set<string>();
-  const graph = loadGraph(workingSources(project), { ...options, citedFacts });
-  validateActiveDecisions(graph);
-  const goals = ifPresent(() => readFileSync(resolve(project.repo, project.goals), "utf8"));
-  if (goals !== undefined) {
-    for (const index of scanGoals(goals.split(/\r\n|\n|\r/)).active.slice(1)) {
-      diagnostic(graph, project.goals, index + 1, `multiple Active slices in ${project.goals}; keep at most one Active slice at a time`);
+/** Load the working tree and check everything, including references. Problems are in `errors`. */
+export function checkProject(project: Project): Graph {
+  const graph = loadGraph(workingSources(project));
+  for (const { id: own, path, refs } of graph.records.values()) {
+    for (const { key, id, line } of refs) {
+      const target = graph.records.get(id);
+      const problem = target && target.kind !== referenceKinds[key]
+        ? `${key} references ${id}, which is not a ${referenceKinds[key]}`
+        : key === "supersedes"
+          ? target && `superseded decision '${id}' must be removed from active ${project.decisions}/`
+          : !target
+            ? `${key} references missing record ${id}`
+            : id === own ? `depends cannot reference itself (${id})` : undefined;
+      if (problem) {
+        graph.errors.push(`${path}:${String(line)}: ${problem}`);
+      }
     }
   }
-  return { graph, citedFacts };
+  for (const index of activeHeadings(goalLines(project)).slice(1)) {
+    graph.errors.push(`${project.goals}:${String(index + 1)}: multiple Active slices in ${project.goals}; keep at most one Active slice at a time`);
+  }
+  return graph;
 }

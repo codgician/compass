@@ -77,7 +77,7 @@ export function findProject(start: string): Project | undefined {
 export function requireProject(start: string): Project {
   const project = findProject(start);
   if (!project) {
-    throw new Error(`No ${configFile} found for ${resolve(start)}. Run \`compass init\` to set up this repository.`);
+    throw new Error(`No ${configFile} found for ${resolve(start)}. See https://github.com/codgician/compass to set one up.`);
   }
   return project;
 }
