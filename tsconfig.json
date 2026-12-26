@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "include": ["plugin", "test", "action.mts"]
+  "include": ["skills", "test"]
 }

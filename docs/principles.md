@@ -8,9 +8,9 @@ Repository owners decide what their records say. Compass brings choices to their
 
 ## light-to-adopt
 
-Any repository can use Compass by adding one small file, without copying code or adding dependencies, so that small projects benefit too.
+A repository carries everything Compass needs, at a version it chooses, so that a fresh clone works without setting up the machine.
 
-- Boundary: Automatic reminders need a plugin that each person installs once per machine.
+- Boundary: Node.js and each agent's own trust prompt remain the user's responsibility.
 
 ## quiet-elsewhere
 

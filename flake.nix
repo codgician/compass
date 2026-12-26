@@ -12,27 +12,29 @@
         "aarch64-darwin"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
-      manifest = builtins.fromJSON (builtins.readFile ./plugin/.claude-plugin/plugin.json);
+      manifest = builtins.fromJSON (builtins.readFile ./skills/compass/package.json);
     in
     {
-      # bin/compass runs the CLI. share/compass is the agent plugin, with Node.js built in.
+      # For `nix run`, to set up a repository. Repositories then run their own copy.
       packages = forAllSystems (pkgs: {
         default = pkgs.stdenvNoCC.mkDerivation {
           pname = manifest.name;
           inherit (manifest) version;
-          src = ./plugin;
+          src = ./skills/compass;
 
+          nativeBuildInputs = [ pkgs.makeWrapper ];
           dontConfigure = true;
           dontBuild = true;
+          # `init` copies these files into repositories, so they must not refer to the Nix store.
+          dontPatchShebangs = true;
 
           installPhase = ''
             runHook preInstall
 
             mkdir -p "$out/bin" "$out/share"
             cp -r . "$out/share/compass"
-            substituteInPlace "$out/share/compass/bin/compass" \
-              --replace-fail 'node=node' 'node=${pkgs.lib.getExe pkgs.nodejs_24}'
-            ln -s ../share/compass/bin/compass "$out/bin/compass"
+            makeWrapper "$out/share/compass/scripts/compass" "$out/bin/compass" \
+              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.nodejs_24 ]}
 
             runHook postInstall
           '';
@@ -59,7 +61,6 @@
               cp -r ${self} source
               chmod -R u+w source
               cd source
-              patchShebangs plugin/bin
               npm test
               touch "$out"
             '';

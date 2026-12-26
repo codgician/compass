@@ -16,7 +16,7 @@ export type Project = {
 export const configFile = "compass.json";
 export const configVersion = 1;
 export const defaultRoot = "docs";
-export const launcher = fileURLToPath(new URL("../bin/compass", import.meta.url));
+export const launcher = fileURLToPath(new URL("../scripts/compass", import.meta.url));
 
 export function projectAt(repo: string, root: string): Project {
   return {

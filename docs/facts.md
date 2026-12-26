@@ -16,9 +16,9 @@ Codex drops a SessionStart hook's context when the output has a field it does no
 
 ## codex-hook-trust
 
-Codex skips a plugin's hooks until the user trusts them, and asks again after a hook definition changes.
+Codex skips hooks from plugins and repositories until the user trusts them, and asks again after a hook definition changes.
 
-- Context: 2026-12-25; Codex CLI 0.180.0
+- Context: 2026-12-26; Codex CLI 0.180.0
 - Evidence: `codex exec` sent no hook context until run with `--dangerously-bypass-hook-trust`; the re-trust rule is from the Codex hooks documentation
 
 ## copilot-hook-output
@@ -28,16 +28,23 @@ GitHub Copilot CLI runs hooks from a Claude Code plugin, but takes context only 
 - Context: 2026-12-25; Copilot CLI 1.0.129, plugin hooks
 - Evidence: Context nested in `hookSpecificOutput` was missing from the model request; the top-level field was present
 
-## dsh-forced-continuation
+## copilot-claude-settings
 
-DeepSeek Harness does not limit how often a plugin may keep a turn going, and its Claude Code hook bridge always reports `stop_hook_active: false`.
+GitHub Copilot CLI runs the hooks in a trusted repository's `.claude/settings.json` as well as those in `.github/hooks/`. It sends the former Claude Code's snake_case fields and the latter camelCase fields. The cloud agent reads only `.github/hooks/`.
 
-- Context: 2026-12-25; dsh 0.3.0-rc.5 and `dsh-hooks-claude-code`
-- Evidence: Known limitations in the bridge's README, and its `stop-loop-guard` TODO
+- Context: 2026-12-26; Copilot CLI 1.0.129, `copilot -p` in a trusted folder; the cloud agent from its documentation
+- Evidence: Hooks in both files logged their input in the same session; <https://docs.github.com/en/copilot/reference/hooks-reference>
 
-## pi-package-root
+## repository-plugin-support
 
-pi reads a Git package's extensions and skills from the `package.json` at the root of the repository.
+Agents do not share a way for a repository to install a plugin. Codex has no repository-level plugin settings. Claude Code does not load a plugin that only a repository enables until each clone installs it.
 
-- Context: 2026-12-25; pi 1.11.0
-- Evidence: `docs/packages.md` shipped with pi
+- Context: 2026-12-26; Codex CLI 0.180.0 and Claude Code 2.1.358
+- Evidence: <https://github.com/openai/codex/issues/18115> is open; "Enabled in project settings but not installed" in <https://code.claude.com/docs/en/plugins/loading>
+
+## repository-hook-directory
+
+Claude Code, omp and pi load a repository's hooks or extensions only when the session starts in the directory that holds them. They find its skills from subdirectories too.
+
+- Context: 2026-12-26; Claude Code 2.1.358, omp 19.8.14, pi 1.11.0
+- Evidence: Sessions started two directories below the root listed the skill and ran no hook; Codex and Copilot CLI ran theirs

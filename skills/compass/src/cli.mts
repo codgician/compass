@@ -1,17 +1,20 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import plugin from "../.claude-plugin/plugin.json" with { type: "json" };
+import tool from "../package.json" with { type: "json" };
 import { errorMessage, requireProject } from "./config.mts";
 import { answerHook, hookEvents, type HookEvent } from "./hook.mts";
 import { addToInbox, listInbox, resolveInbox } from "./inbox.mts";
 import { init } from "./init.mts";
+import { update } from "./install.mts";
 import { dependencyKeys, idPattern, referenceError, type ReferenceKey } from "./records.mts";
 import { showCheck, showContext, showDiff, showHistory } from "./review.mts";
 import { advanceGoals, readStdin, today, writeDecision, type DecisionFields } from "./write.mts";
 
 const usage = `Usage: compass <command> [options]
 
-  init [--root <dir>]                     Set up this repository (default root: docs)
+  init [--root <dir>]                     Install this version into the repository and set up
+                                          its records (default root: docs)
+  update                                  Install the latest compatible release
   check                                   Validate the records
   diff [--base <rev>]                     Summarize record changes for review
        [--summary-file <path>]
@@ -124,6 +127,8 @@ function dispatch([command, ...args]: string[]): number {
       init(repo, values.root);
       return 0;
     }
+    case "update":
+      return update(requireProject(parse(args, 0).repo).repo);
     case "check":
       return showCheck(requireProject(parse(args, 0).repo));
     case "diff": {
@@ -176,7 +181,7 @@ function dispatch([command, ...args]: string[]): number {
       console.log(usage);
       return 0;
     case "--version":
-      console.log(plugin.version);
+      console.log(tool.version);
       return 0;
     default:
       throw new Error(usage);

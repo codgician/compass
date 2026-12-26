@@ -3,7 +3,7 @@ import { findProject, launcher, type Project } from "../src/config.mts";
 import { promptHint, sessionStart, statesStandingIntent, stopProblem } from "../src/hook.mts";
 import { loadInbox } from "../src/inbox.mts";
 
-// The parts of omp's extension API used here. Declared locally so the plugin needs no packages.
+// The parts of omp's extension API used here. Declared locally so this file needs no packages.
 type Context = {
   cwd: string;
   agent: { kind: string };

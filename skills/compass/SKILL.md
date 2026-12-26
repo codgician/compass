@@ -1,17 +1,25 @@
 ---
 name: compass
-description: Read and maintain a repository's goals, principles, facts, decisions and specs with the Compass CLI. Use in any repository with a compass.json before changing behavior, replacing a decision, finishing a goal or recording a lasting constraint from chat, and whenever the user asks to set up Compass.
+description: Read and maintain a repository's goals, principles, facts, decisions and specs with the Compass CLI. Use in any repository with a compass.json before changing behavior, replacing a decision, finishing a goal or recording a lasting constraint from chat, and whenever the user asks to set up or update Compass or to recover why an existing project is built the way it is.
 ---
 
 # Compass
 
 Compass keeps the reasons and promises behind a codebase in Markdown, reviewed with the code. `compass.json` at the repository root marks a repository that uses it and names the record directory (`root`, usually `docs`). Paths below use `docs/`; replace it with that repository's `root`.
 
-Run the CLI as `compass`. If it is not on `PATH`, use `../../bin/compass` relative to this skill's directory. It needs Node.js 22.18 or newer.
+`compass` below stands for `scripts/compass` in this skill's directory, normally `.agents/skills/compass/scripts/compass` from the repository root. It needs Node.js 22.18 or newer.
+
+This directory is the repository's own copy of the tool. Do not edit it: `compass update` replaces it.
 
 ## Set up a repository
 
-Run `compass init`, or `compass init --root docs/compass` when `docs/` already belongs to something else. It never overwrites files. Show the owner what it created, then ask for their current goal and one to three principles; do not invent either.
+Run `compass init` from the version you want to install, or `compass init --root docs/compass` when `docs/` already belongs to something else. It never overwrites records or other tools' settings. Show the owner what it created, then ask for their current goal and one to three principles; do not invent either.
+
+If the project already has a history worth keeping, continue with [adopt.md](adopt.md).
+
+## Update
+
+`compass update` installs the latest compatible release into the repository. Leave the result for the owner to review and commit as its own change.
 
 ## Before changing behavior
 

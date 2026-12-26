@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import * as dsh from "../plugin/extensions/dsh.ts";
-import omp from "../plugin/extensions/omp.ts";
-import pi from "../plugin/extensions/pi.ts";
+import omp from "../skills/compass/extensions/omp.ts";
+import pi from "../skills/compass/extensions/pi.ts";
+import tool from "../skills/compass/package.json" with { type: "json" };
 
-const launcher = fileURLToPath(new URL("../plugin/bin/compass", import.meta.url));
-const action = fileURLToPath(new URL("../action.mts", import.meta.url));
+const source = fileURLToPath(new URL("../skills/compass", import.meta.url));
+const launcher = join(source, "scripts/compass");
+/** The launcher of a repository's own copy. */
+const installed = ".agents/skills/compass/scripts/compass";
 const env: NodeJS.ProcessEnv = { ...process.env };
 for (const key of Object.keys(env)) {
   if (/^(?:GITHUB_|COPILOT_|INPUT_)/.test(key)) {
@@ -136,10 +140,12 @@ void test("init sets up a repository that passes its first check, and changes no
   assert.match(readFileSync(join(repo, ".github/workflows/compass.yml"), "utf8"), /branches: \[trunk\]/);
   assert.equal(run(repo, ["check"]).status, 0);
 
-  const snapshot = commit(repo);
-  const second = run(repo, ["init"]);
-  assert.equal(second.status, 0, second.stderr);
-  assert.equal(git(repo, "status", "--porcelain"), "", snapshot);
+  commit(repo);
+  for (const command of [launcher, join(repo, installed)]) {
+    const again = run(repo, ["init"], { command });
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(git(repo, "status", "--porcelain"), "", command);
+  }
   assert.match(run(repo, ["init", "--root", "docs"]).stderr, /already sets root to "docs\/compass"/);
 });
 
@@ -147,11 +153,152 @@ void test("init refuses a directory with foreign records and writes nothing", (t
   const repo = fixture(t, { "docs/decisions/0001-use-postgres.md": "# 1. Use Postgres\n\nAccepted.\n" });
   const refused = run(repo, ["init"]);
   assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /0001-use-postgres\.md:1:[\s\S]*compass init --root docs\/compass/);
+  assert.match(refused.stderr, /0001-use-postgres\.md:1:[\s\S]*--root docs\/compass/);
   assert.equal(existsSync(join(repo, "compass.json")), false);
   assert.equal(existsSync(join(repo, "docs/goals.md")), false);
   assert.equal(run(repo, ["init", "--root", "docs/compass"]).status, 0);
   assert.equal(run(repo, ["check"]).status, 0);
+});
+
+/** Run every hook command that a hooks file defines for an event, the way its agent would. */
+function runHooks(repo: string, file: string, event: string, payload: object, extraEnv = {}): string {
+  const { hooks } = JSON.parse(readFileSync(join(repo, file), "utf8")) as {
+    hooks: Record<string, { command?: string; bash?: string; hooks?: { command: string }[] }[]>;
+  };
+  const commands = (hooks[event] ?? []).flatMap((entry) => entry.hooks?.map(({ command }) => command) ?? entry.bash ?? []);
+  return commands.map((command) => {
+    const result = run(repo, ["-c", command], {
+      command: "sh", input: JSON.stringify({ cwd: repo, ...payload }), extraEnv: { CLAUDE_PROJECT_DIR: repo, ...extraEnv },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  }).join("");
+}
+
+void test("a fresh clone runs every integration from its own copy, whatever its package type", async (t) => {
+  const origin = fixture(t, { "package.json": '{"type":"commonjs"}', ".gitignore": "bin/\ndist/\nlib/\n" });
+  git(origin, "init", "--quiet");
+  assert.equal(run(origin, ["init"]).status, 0);
+  commit(origin);
+  const clone = join(fixture(t), "clone with spaces");
+  git(origin, "clone", "--quiet", origin, clone);
+
+  assert.equal(run(clone, ["check"], { command: join(clone, installed) }).status, 0);
+  assert.equal(run(clone, ["check"], { command: join(clone, ".claude/skills/compass/scripts/compass") }).status, 0);
+  const orientation = new RegExp(`CLI: ${clone}/${installed}`);
+  assert.match(runHooks(clone, ".claude/settings.json", "SessionStart", {}), orientation);
+  assert.match(runHooks(clone, ".codex/hooks.json", "SessionStart", {}), orientation);
+  assert.match(runHooks(clone, ".github/hooks/compass.json", "sessionStart", { sessionId: "s" }), orientation);
+
+  // omp and pi load the forwarding file with their own TypeScript loaders; Node.js can only load its target.
+  for (const host of ["omp", "pi"]) {
+    const forward = join(clone, `.${host}/extensions/compass.ts`);
+    const [, target = ""] = /from "([^"]+)"/.exec(readFileSync(forward, "utf8")) ?? [];
+    const extension = (await import(join(dirname(forward), target))) as { default: unknown };
+    assert.equal(typeof extension.default, "function", host);
+  }
+});
+
+void test("Copilot CLI gets one answer although it also runs Claude Code's hooks", (t) => {
+  const repo = fixture(t);
+  git(repo, "init", "--quiet");
+  assert.equal(run(repo, ["init"]).status, 0);
+  writeFileSync(join(repo, "docs/principles.md"), broken);
+  const copilot = { COPILOT_HOOK_DEPTH: "1" };
+  for (const [event, shared] of [["sessionStart", "SessionStart"], ["userPromptSubmitted", "UserPromptSubmit"], ["agentStop", "Stop"]] as const) {
+    const prompt = "always use tabs";
+    const own = runHooks(repo, ".github/hooks/compass.json", event, { sessionId: "s", prompt }, copilot);
+    assert.match(own, event === "agentStop" ? /^\{"decision":"block"/ : /^\{"additionalContext":/);
+    assert.equal(runHooks(repo, ".claude/settings.json", shared, { hook_event_name: shared, session_id: "s", prompt }, copilot), "", shared);
+  }
+});
+
+void test("init adds its hooks to shared settings and leaves everything else in them alone", (t) => {
+  const settings = { permissions: { allow: ["Bash(ls)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "./mine" }] }] } };
+  const repo = fixture(t, { ".claude/settings.json": `${JSON.stringify(settings, null, "\t")}\n` });
+  assert.equal(run(repo, ["init"]).status, 0);
+  const text = readFileSync(join(repo, ".claude/settings.json"), "utf8");
+  const merged = JSON.parse(text) as { permissions: unknown; hooks: Record<string, unknown[]> };
+  assert.match(text, /^\{\n\t"permissions"/);
+  assert.deepEqual(merged.permissions, settings.permissions);
+  assert.deepEqual(merged.hooks.Stop?.[0], settings.hooks.Stop[0]);
+  assert.equal(merged.hooks.Stop?.length, 2);
+
+  // An owner may tune the hook that Compass added.
+  const tuned = text.replaceAll('"timeout": 30', '"timeout": 5');
+  writeFileSync(join(repo, ".claude/settings.json"), tuned);
+  assert.equal(run(repo, ["init"]).status, 0);
+  assert.equal(readFileSync(join(repo, ".claude/settings.json"), "utf8"), tuned);
+});
+
+void test("init stops before writing when a file is not its own to change", (t) => {
+  for (const [path, text] of [
+    [".claude/settings.json", "{ // comment\n}"],
+    [".claude/settings.json", '{"hooks":{"Stop":{}}}'],
+    [".codex/hooks.json", "[]"],
+    [".agents/skills/compass/SKILL.md", "Another skill"],
+    [".claude/skills/compass/SKILL.md", "Another skill"],
+    [".omp/extensions/compass.ts", "export default () => {};"],
+  ] as const) {
+    const repo = fixture(t, { [path]: text });
+    git(repo, "init", "--quiet");
+    commit(repo);
+    const result = run(repo, ["init"]);
+    assert.equal(result.status, 1, path);
+    assert.match(result.stderr, new RegExp(path.replace("/SKILL.md", "")));
+    assert.equal(git(repo, "status", "--porcelain"), "", path);
+  }
+});
+
+void test("init accepts a shared skills directory and warns about files Git ignores", (t) => {
+  const repo = fixture(t, { ".gitignore": ".pi/\n", ".agents/skills/other/SKILL.md": "Other" });
+  mkdirSync(join(repo, ".claude"));
+  symlinkSync("../.agents/skills", join(repo, ".claude/skills"));
+  git(repo, "init", "--quiet");
+  const result = run(repo, ["init"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readlinkSync(join(repo, ".claude/skills")), "../.agents/skills");
+  assert.equal(existsSync(join(repo, ".agents/skills/other/SKILL.md")), true);
+  assert.match(result.stdout, /Git ignores these files[^\n]*\n\.pi\/extensions\/compass\.ts\n$/);
+});
+
+void test("init below the Git root installs next to that compass.json", (t) => {
+  const repo = fixture(t, { "app/compass.json": '{"version":1}' });
+  git(repo, "init", "--quiet");
+  const app = join(repo, "app");
+  assert.equal(run(app, ["init"]).status, 0);
+  assert.equal(existsSync(join(repo, "compass.json")), false);
+  assert.match(runHooks(app, ".codex/hooks.json", "SessionStart", {}), /app\/\.agents\/skills\/compass/);
+});
+
+void test("update replaces the copy with the latest release of the same major version", (t) => {
+  const repo = fixture(t);
+  git(repo, "init", "--quiet");
+  assert.equal(run(repo, ["init"]).status, 0);
+  writeFileSync(join(repo, "docs/principles.md"), principles);
+  writeFileSync(join(repo, ".agents/skills/compass/src/stale.mts"), "");
+
+  const release = fixture(t);
+  cpSync(source, join(release, "skills/compass"), { recursive: true });
+  const manifest = join(release, "skills/compass/package.json");
+  writeFileSync(manifest, readFileSync(manifest, "utf8").replace(tool.version, "1.99.0"));
+  git(release, "init", "--quiet");
+  commit(release);
+  const gitConfig = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.file://${release}.insteadOf`, GIT_CONFIG_VALUE_0: tool.homepage };
+  const update = () => run(repo, ["update"], { command: join(repo, installed), extraEnv: gitConfig });
+
+  const missing = update();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /git clone failed: .*v1 not found/);
+  assert.equal(run(repo, ["--version"], { command: join(repo, installed) }).stdout.trim(), tool.version);
+
+  git(release, "tag", "--no-sign", "v1");
+  const updated = update();
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.match(updated.stdout, new RegExp(`installed \\.agents/skills/compass \\(${tool.version} → 1\\.99\\.0\\)`));
+  assert.equal(run(repo, ["--version"], { command: join(repo, installed) }).stdout.trim(), "1.99.0");
+  assert.equal(existsSync(join(repo, ".agents/skills/compass/src/stale.mts")), false);
+  assert.equal(readFileSync(join(repo, "docs/principles.md"), "utf8"), principles);
 });
 
 void test("accepting a staged spec keeps the owner's words until the spec exists", (t) => {
@@ -182,8 +329,8 @@ void test("hooks stay silent outside Compass repositories", (t) => {
 
 void test("hooks answer each host in the shape it accepts", (t) => {
   const cwd = fixture(t, { "compass.json": '{"version":1}', "docs/goals.md": "# Goals\n\n## Active — Core\n" });
-  const start = (payload: object, extraEnv = {}, from = cwd): unknown =>
-    JSON.parse(run(from, ["hook", "session-start"], { input: JSON.stringify({ cwd, ...payload }), extraEnv }).stdout);
+  const start = (payload: object): unknown =>
+    JSON.parse(run(cwd, ["hook", "session-start"], { input: JSON.stringify({ cwd, ...payload }) }).stdout);
   const text = /^\[Compass\] [\s\S]*Current goal: Active — Core\n/;
 
   // Codex rejects unknown fields and Copilot ignores nested ones, so compare the exact shape.
@@ -191,10 +338,7 @@ void test("hooks answer each host in the shape it accepts", (t) => {
   assert.match(claude.hookSpecificOutput.additionalContext, text);
   assert.deepEqual(claude, { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: claude.hookSpecificOutput.additionalContext } });
   const additionalContext = claude.hookSpecificOutput.additionalContext;
-  assert.deepEqual(start({}, { COPILOT_PLUGIN_ROOT: "/plugin" }), { additionalContext });
-  // Antigravity runs hooks from the plugin directory instead of the project.
-  const plugin = dirname(dirname(launcher));
-  assert.deepEqual(start({ hookEventName: "SessionStart" }, {}, plugin), { injectSteps: [{ systemMessage: { systemMessage: additionalContext } }] });
+  assert.deepEqual(start({ sessionId: "s" }), { additionalContext });
 
   const prompt = (text: string) => run(cwd, ["hook", "prompt"], { input: JSON.stringify({ cwd, prompt: text }) }).stdout;
   assert.match(prompt("以后都不用 npm"), /"hookEventName":"UserPromptSubmit"/);
@@ -206,8 +350,6 @@ void test("the stop hook blocks once per turn on invalid records or a broken com
   const stop = (payload: object) => run(cwd, ["hook", "stop"], { input: JSON.stringify({ cwd, ...payload }) }).stdout;
   assert.match(stop({ stop_hook_active: false }), /^\{"decision":"block","reason":.*malformed H2/);
   assert.equal(stop({ stop_hook_active: true }), "");
-  assert.match(stop({ hookEventName: "Stop", continuationActive: false }), /^\{"decision":"continue"/);
-  assert.equal(stop({ hookEventName: "Stop", continuationActive: true }), "");
   writeFileSync(join(cwd, "compass.json"), "{");
   assert.match(stop({}), /compass\.json: /);
   writeFileSync(join(cwd, "compass.json"), '{"version":1}');
@@ -215,9 +357,8 @@ void test("the stop hook blocks once per turn on invalid records or a broken com
   assert.equal(stop({}), "");
 });
 
-void test("a missing or old Node.js is reported, but only in Compass repositories", (t) => {
-  const repo = fixture(t, { "compass.json": '{"version":1}', "src/file": "", "path/node": "#!/bin/sh\nexit 78\n" });
-  const outside = fixture(t);
+void test("a missing or old Node.js is reported", (t) => {
+  const repo = fixture(t, { "compass.json": '{"version":1}', "path/node": "#!/bin/sh\nexit 78\n" });
   const tools = join(repo, "path");
   for (const tool of ["readlink", "dirname"]) {
     symlinkSync(execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(), join(tools, tool));
@@ -228,16 +369,13 @@ void test("a missing or old Node.js is reported, but only in Compass repositorie
     if (kind === "missing") {
       rmSync(join(tools, "node"));
     }
-    const start = (cwd: string, ...args: string[]) => run(cwd, [launcher, ...args], { command: sh, extraEnv: { PATH: tools } });
-    const inside = start(join(repo, "src"), "hook", "stop");
-    assert.equal(inside.status, 1, kind);
-    assert.match(inside.stderr, /Node\.js 22\.18 or newer is required/);
-    assert.deepEqual([start(outside, "hook", "stop").status, start(outside, "hook", "stop").stderr], [0, ""], kind);
-    assert.equal(start(outside, "check").status, 1, kind);
+    const result = run(repo, [launcher, "hook", "stop"], { command: sh, extraEnv: { PATH: tools } });
+    assert.equal(result.status, 1, kind);
+    assert.match(result.stderr, /Node\.js 22\.18 or newer is required/);
   }
 });
 
-void test("the pi, omp and dsh extensions nudge once per turn, then let the agent finish", async (t) => {
+void test("the pi and omp extensions nudge once per turn, then let the agent finish", (t) => {
   const cwd = fixture(t, { "compass.json": '{"version":1}', "docs/principles.md": broken });
   type Handler = (...args: unknown[]) => unknown;
   const host = () => {
@@ -263,15 +401,6 @@ void test("the pi, omp and dsh extensions nudge once per turn, then let the agen
   const ctx = { cwd, agent: { kind: "main" } };
   assert.match(JSON.stringify(forOmp.call("session_stop", { stop_hook_active: false }, ctx)), /"decision":"block"/);
   assert.equal(forOmp.call("session_stop", { stop_hook_active: true }, ctx), undefined);
-
-  const forDsh = host();
-  dsh.apply(forDsh.api as unknown as Parameters<typeof dsh.apply>[0]);
-  const steered: unknown[] = [];
-  const agent = { session: { header: { id: "s", cwd } }, steer: (message: unknown) => steered.push(message) };
-  for (const turn of [1, 1, 2]) {
-    await forDsh.call("agent/turn-stopping", { agent, turn });
-  }
-  assert.equal(steered.length, 2);
 });
 
 void test("the omp extension asks for a review only when code changed and records did not", (t) => {
@@ -290,21 +419,4 @@ void test("the omp extension asks for a review only when code changed and record
   assert.match(JSON.stringify(turn(open("lib/a.py"))), /code changed and no record was reviewed/);
   assert.equal(turn(open("lib/a.py") + open(join(cwd, "docs/specs/a.md"))), undefined);
   assert.equal(turn(open("README.md"), open("/elsewhere/a.py"), open("local://plan.txt")), undefined);
-});
-
-void test("the GitHub Action checks every event and adds a review summary to pull requests", (t) => {
-  const repo = fixture(t, { "compass.json": '{"version":1}', "docs/principles.md": "# Principles\n" });
-  git(repo, "init", "--quiet");
-  commit(repo);
-  writeFileSync(join(repo, "docs/principles.md"), principles);
-  commit(repo);
-  const summary = join(repo, "summary.md");
-  const start = (event: string) =>
-    run(repo, [action], { command: process.execPath, extraEnv: { GITHUB_EVENT_NAME: event, GITHUB_STEP_SUMMARY: summary } });
-  assert.equal(start("push").status, 0);
-  assert.equal(existsSync(summary), false);
-  assert.equal(start("pull_request").status, 0);
-  assert.match(readFileSync(summary, "utf8"), /\*\*Added\*\* `clean-use`/);
-  writeFileSync(join(repo, "docs/principles.md"), broken);
-  assert.equal(start("push").status, 1);
 });

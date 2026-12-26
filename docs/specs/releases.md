@@ -6,4 +6,4 @@ Records that pass `compass check` keep passing with every later 1.x release. New
 
 ## moving-major-tag
 
-`codgician/compass@v1` always points to the latest 1.x release. Repositories that need a fixed version pin a commit SHA.
+The `v1` tag always points to the latest 1.x release. `compass update` installs from it, so a repository changes version only when someone runs that command.

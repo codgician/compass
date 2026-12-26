@@ -1,6 +1,6 @@
 import { promptHint, sessionStart, stopProblem } from "../src/hook.mts";
 
-// The parts of pi's extension API used here. Declared locally so the plugin needs no packages.
+// The parts of pi's extension API used here. Declared locally so this file needs no packages.
 type Context = { cwd: string };
 type Entry = { type: "custom_message"; customType: string; content: string; display: boolean };
 type Message = Omit<Entry, "type">;

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const script = fileURLToPath(new URL("../plugin/src/main.mjs", import.meta.url));
+const script = fileURLToPath(new URL("../skills/compass/src/main.mjs", import.meta.url));
 const env = { ...process.env };
 delete env.GITHUB_STEP_SUMMARY;
 delete env.GITHUB_SHA;

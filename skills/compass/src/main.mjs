@@ -1,7 +1,7 @@
 import module from "node:module";
 
 // Plain JavaScript, so a Node.js that cannot load TypeScript still reaches this check.
-// bin/compass turns exit code 78 into the "needs a newer Node.js" message.
+// scripts/compass turns exit code 78 into the "needs a newer Node.js" message.
 if (process.features.typescript) {
   // Hooks run on every message; without the cache, stripping types takes most of the run time.
   module.enableCompileCache();

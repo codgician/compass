@@ -88,24 +88,24 @@ export function answerHook(event: HookEvent, input: string): string | undefined 
     return typeof value === "string" ? value : "";
   };
   const cwd = text("cwd") || process.cwd();
-  // Antigravity sends the same data in camelCase and expects its own result shape.
-  const antigravity = payload.has("hookEventName");
+  // Copilot sends camelCase fields to the hooks in .github/hooks. Copilot CLI also runs those in .claude/settings.json,
+  // with Claude Code's fields; leave these unanswered, or every message would appear twice.
+  const copilot = payload.has("sessionId");
+  if (!copilot && process.env.COPILOT_HOOK_DEPTH) {
+    return undefined;
+  }
 
   if (event === "stop") {
     // One nudge per turn: a model that cannot fix the records must still be able to finish.
-    const continued = payload.get(antigravity ? "continuationActive" : "stop_hook_active") === true;
-    const reason = continued ? undefined : stopProblem(cwd);
-    return reason && JSON.stringify({ decision: antigravity ? "continue" : "block", reason });
+    const reason = payload.get("stop_hook_active") === true ? undefined : stopProblem(cwd);
+    return reason && JSON.stringify({ decision: "block", reason });
   }
   const context = event === "prompt" ? promptHint(cwd, text("prompt")) : sessionStart(cwd);
   if (!context) {
     return undefined;
   }
-  if (antigravity) {
-    return JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: context } }] });
-  }
   // Copilot reads only the flat field, and Codex rejects output that has fields it does not know.
-  return JSON.stringify(process.env.COPILOT_PLUGIN_ROOT
+  return JSON.stringify(copilot
     ? { additionalContext: context }
     : { hookSpecificOutput: { hookEventName: hookEvents[event], additionalContext: context } });
 }
