@@ -15,3 +15,7 @@ Installing replaces all of `.agents/skills/compass/`. `compass update` does the 
 ## before-first-release
 
 There is no release yet, so nothing is promised to stay compatible between commits. A repository changes version only when someone runs `compass update` or the installer.
+
+## code-marks
+
+`compass check` fails when a mark, `@compass` followed by an ID, names a record that does not exist. It searches the text files that Git tracks or would add, except the record directory and the copy of the tool. A marked fact counts as cited.

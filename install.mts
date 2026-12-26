@@ -26,15 +26,7 @@ const version = `${tool.version}${commit ? `+${commit}` : ""}`;
 
 const goalsTemplate = `# Goals
 
-<!--
-Keep one current goal, with its exit criteria as a checklist:
-
-  ## Active — <goal>
-
-  - [ ] <criterion>
-
-  ## Next — <goal>
--->
+<!-- One heading per goal: "Active — <goal>" for the current one, "Next — <goal>" after it. List exit criteria as a checklist. -->
 `;
 
 const agentsSection = ({ root, goals, principles }: Project) => `## Compass
@@ -42,7 +34,7 @@ const agentsSection = ({ root, goals, principles }: Project) => `## Compass
 This repository records its goals, principles, facts, decisions and specs in \`${root}/\` with [Compass](${tool.homepage}).
 
 - Before changing behavior, use the \`compass\` skill and read \`${goals}\`, \`${principles}\`, and the decisions and specs you touch.
-- When the owner states or approves a lasting choice, record it there instead of adding it to this file.
+- Records are the only place for reasons, outside behavior and lasting choices. Do not explain them in comments, in this file or in other Markdown; where code depends on one, write \`@compass <slug>\` in a comment.
 - Before handing off, run \`${cliPath} check\`.
 `;
 

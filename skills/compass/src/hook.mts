@@ -51,8 +51,7 @@ export function stopProblem(cwd: string): string | undefined {
 export function answerHook(event: string, input: string): string | undefined {
   const parsed: unknown = JSON.parse(input.trim() || "{}");
   const payload = new Map<string, unknown>(Object.entries(parsed ?? {}));
-  // Copilot sends camelCase fields to the hooks in .github/hooks. Copilot CLI also runs those in .claude/settings.json,
-  // with Claude Code's fields; leave these unanswered, or every message would appear twice.
+  // Answer only the hooks written for Copilot, or every message would appear twice. @compass copilot-claude-settings
   const copilot = payload.has("sessionId");
   if (!copilot && process.env.COPILOT_HOOK_DEPTH) {
     return undefined;
@@ -66,7 +65,7 @@ export function answerHook(event: string, input: string): string | undefined {
     return reason && JSON.stringify({ decision: "block", reason });
   }
   const additionalContext = sessionStart(cwd);
-  // Copilot reads only the flat field, and Codex rejects output that has fields it does not know.
+  // @compass copilot-hook-output @compass codex-hook-output
   return additionalContext && JSON.stringify(copilot
     ? { additionalContext }
     : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } });

@@ -222,6 +222,27 @@ void test("check rejects multiple Active goals but ignores examples in code", (t
   assert.equal(result.stderr.trim(), "docs/goals.md:11: multiple Active slices in docs/goals.md; keep at most one Active slice at a time");
 });
 
+void test("check follows marks in code to records", (t) => {
+  // Spelled apart so that this repository's own check does not read them.
+  const mark = (id: string) => ["@compass", id].join(" ");
+  const repo = fixture(t);
+  git(repo, "init", "--quiet");
+  put(repo, ".gitignore", "build/\n");
+  put(repo, "docs/facts.md", facts);
+  put(repo, "docs/guide.md", `${mark("not-searched")}\n`);
+  put(repo, "build/out.js", `${mark("ignored")}\n`);
+  put(repo, ".agents/skills/compass/src/hook.mts", `// ${mark("other-repository")}\n`);
+  put(repo, "src/start.nix", `# Wait for it. ${mark("obs")}.\n`);
+  const valid = compass(repo, "check");
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.doesNotMatch(valid.stdout, /uncited/);
+
+  put(repo, "src/stop.nix", `{ }\n# ${mark("obs")} ${mark("retired")}\n`);
+  const dangling = compass(repo, "check");
+  assert.equal(dangling.status, 1);
+  assert.equal(dangling.stderr, "src/stop.nix:2: marked record retired does not exist\n");
+});
+
 void test("check notes specs that no decision governs", (t) => {
   const repo = fixture(t);
   put(repo, "docs/specs/session.md", specs);

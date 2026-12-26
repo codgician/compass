@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { ifPresent, type Project } from "./config.mts";
+import { git } from "./git.mts";
 
 /** The kind of record that each decision key refers to. `supersedes` names retired decisions, the others active records. */
 const referenceKinds = {
@@ -31,8 +32,8 @@ export type Source = { path: string; kind: Kind; text: string };
 export type Graph = {
   records: Map<string, CompassRecord>;
   errors: string[];
-  /** Every ID-like word in the prose of specs, which may cite facts. */
-  specWords: Set<string>;
+  /** Words in the prose of specs, which may cite facts, and the IDs that code refers to. */
+  mentioned: Set<string>;
 };
 type Fail = (index: number, message: string) => void;
 
@@ -201,7 +202,7 @@ function parseSections(graph: Graph, path: string, kind: Exclude<Kind, "decision
     }
     if (kind === "spec") {
       for (const [word] of line.matchAll(/(?<![\w-])[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])/g)) {
-        graph.specWords.add(word);
+        graph.mentioned.add(word);
       }
     }
   }
@@ -225,7 +226,7 @@ function parseSections(graph: Graph, path: string, kind: Exclude<Kind, "decision
 }
 
 export function loadGraph(sources: Iterable<Source>): Graph {
-  const graph: Graph = { records: new Map(), errors: [], specWords: new Set() };
+  const graph: Graph = { records: new Map(), errors: [], mentioned: new Set() };
   for (const { path, kind, text } of sources) {
     const fail: Fail = (index, message) => {
       graph.errors.push(`${path}:${String(index + 1)}: ${message}`);
@@ -270,6 +271,18 @@ export function activeGoal(project: Project): string | undefined {
   return index === undefined ? undefined : lines[index]?.trim();
 }
 
+/** Check the `@compass <id>` marks that point from the rest of the repository to a record. */
+function checkMarks(graph: Graph, { repo, root }: Project): void {
+  const { stdout } = git(repo, "grep", "--untracked", "-I", "-n", "-o", "-E", "@compass [a-z0-9]+(-[a-z0-9]+)*",
+    "--", ".", `:!${root}`, ":!.agents/skills/compass");
+  for (const [, location = "", id = ""] of stdout.matchAll(/^(.*:\d+):@compass (.*)$/gm)) {
+    graph.mentioned.add(id);
+    if (!graph.records.has(id)) {
+      graph.errors.push(`${location}: marked record ${id} does not exist`);
+    }
+  }
+}
+
 /** Load the working tree and check everything, including references. Problems are in `errors`. */
 export function checkProject(project: Project): Graph {
   const graph = loadGraph(workingSources(project));
@@ -288,6 +301,7 @@ export function checkProject(project: Project): Graph {
       }
     }
   }
+  checkMarks(graph, project);
   for (const index of activeHeadings(goalLines(project)).slice(1)) {
     graph.errors.push(`${project.goals}:${String(index + 1)}: multiple Active slices in ${project.goals}; keep at most one Active slice at a time`);
   }

@@ -138,6 +138,7 @@ void test("installing sets up a repository that passes its first check, and chan
   assert.equal(run(repo, ["check"]).status, 0);
 
   assert.equal(run(repo, ["--version"], { command: join(repo, installed) }).stdout, `${tool.version}+abc1234\n`);
+  assert.doesNotMatch(run(repo, ["context"]).stdout, /Active Goal/, "the template is not a goal");
 
   commit(repo);
   const again = install(repo);

@@ -26,7 +26,7 @@ export function showCheck(project: Project): void {
   console.log(`Compass check passed: ${count("principle")}, ${count("fact")}, ${count("decision")}, ${count("spec")}`);
   const cited = new Set([...graph.records.values()].flatMap(({ refs }) => refs.map(({ id }) => id)));
   for (const [label, kind] of [["uncited", "fact"], ["ungoverned", "spec"]] as const) {
-    const unused = ofKind(graph, kind).map(({ id }) => id).filter((id) => !cited.has(id) && !(kind === "fact" && graph.specWords.has(id)));
+    const unused = ofKind(graph, kind).map(({ id }) => id).filter((id) => !cited.has(id) && !(kind === "fact" && graph.mentioned.has(id)));
     if (unused.length) {
       console.log(`Note: ${String(unused.length)} ${label} ${kind}${unused.length === 1 ? "" : "s"}: ${unused.join(", ")}`);
     }

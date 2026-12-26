@@ -44,7 +44,13 @@ Add `--root docs/compass` when `docs/` is already taken (with Nix, after `--`). 
 
 Your records and other tools' settings are never overwritten, and running it again is safe.
 
+If a formatter rewrites Markdown, exclude the record directory and `.agents/skills/compass/`. Some, such as mdformat without plugins, destroy the front matter of decisions.
+
 Then ask your agent to set your goal and principles with you. In a project with a history, ask it to **adopt Compass**: it looks for past choices, checks them against the code, and asks you which still hold.
+
+## Records and code
+
+Reasons, outside behavior and lasting choices live only in records, not in comments or other documents. Where code depends on one, a comment points to it with `@compass <slug>`, and the check fails if that record is gone.
 
 ## What agents do
 

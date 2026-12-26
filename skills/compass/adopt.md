@@ -18,7 +18,7 @@ Check each claim against the current code. An explanation can describe a plan th
 
 ## 2. Pick candidates
 
-Keep a candidate only if a new session would likely choose wrongly without it. Drop anything the code already makes obvious, and anything a comment next to the code explains well enough.
+Keep a candidate only if a new session would likely choose wrongly without it. Drop anything the code already makes obvious. A comment or document that explains it well is no reason to drop it: the explanation belongs in a record.
 
 | Kind | What to look for |
 |---|---|
@@ -52,7 +52,7 @@ Do not ask about something you can check yourself.
 - **Outdated:** drop it, and tell the owner what is left to clean up. Do not change code in the same step.
 - **Fact:** repeat the observation before you write it, and use today's date. If the behavior is gone, tell the owner which workaround may no longer be needed.
 
-Delete each line from the inbox as you settle it. When a record replaces an explanation elsewhere, such as in `AGENTS.md`, propose removing the old copy so that the two cannot drift apart.
+Delete each line from the inbox as you settle it. In the same change, remove the old explanation from the comment, `AGENTS.md` or document it came from, and leave `@compass <slug>` where code depends on it.
 
 ## 5. Stop
 
