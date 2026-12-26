@@ -160,6 +160,9 @@ function copyTool(repo: string): string[] {
     // Collapse the copy in GitHub diffs, and keep the launcher runnable where Git converts line endings.
     put(".gitattributes", "* text eol=lf linguist-generated\n");
     console.log(`copied   ${toolPath} (${previous && previous !== version ? `${previous} → ` : ""}${version})`);
+    if (previous && previous !== version) {
+      console.log("Restart running omp and pi sessions. They do not check records before finishing until then.");
+    }
   }
 
   if (real(link) === real(target)) {

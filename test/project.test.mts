@@ -362,6 +362,21 @@ void test("a missing or old Node.js is reported", (t) => {
   }
 });
 
+void test("a session that loaded an older copy stops checking records after an update", async (t) => {
+  const repo = fixture(t);
+  git(repo, "init", "--quiet");
+  assert.equal(install(repo).status, 0);
+  writeFileSync(join(repo, "docs/principles.md"), broken);
+  const loaded = (await import(join(repo, ".agents/skills/compass/src/hook.mts"))) as { stopProblem(cwd: string): string | undefined };
+  assert.match(loaded.stopProblem(repo) ?? "", /malformed H2/);
+
+  const updated = run(repo, [join(root, "install.mts")], { command: process.execPath, extraEnv: { COMPASS_COMMIT: "def5678" } });
+  assert.match(updated.stdout, /\+abc1234 → [^\n]*\+def5678\)\nRestart running omp and pi sessions\./);
+  assert.equal(loaded.stopProblem(repo), undefined);
+  const fresh = run(repo, ["hook", "stop"], { command: join(repo, installed), input: JSON.stringify({ cwd: repo }) });
+  assert.match(fresh.stdout, /malformed H2/, "agents that start the hook anew still check");
+});
+
 void test("the pi and omp extensions orient again after compaction and nudge once per turn", (t) => {
   const cwd = fixture(t, { "compass.json": '{"version":1}', "docs/principles.md": broken });
   type Handler = (...args: unknown[]) => unknown;

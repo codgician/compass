@@ -6,7 +6,7 @@ In a repository that carries Compass, Claude Code, GitHub Copilot CLI, Codex, om
 
 ## finish-check
 
-When the records are invalid, an agent that gets guidance is asked once per turn to fix them before it finishes. It can always finish on the second attempt, so a problem it cannot fix never traps it.
+When the records are invalid, an agent that gets guidance is asked once per turn to fix them before it finishes. It can always finish on the second attempt, so a problem it cannot fix never traps it. omp and pi load Compass once per session, so after an update they stop asking until the session restarts, instead of applying outdated rules.
 
 ## node-requirement
 
