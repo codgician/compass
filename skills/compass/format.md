@@ -93,10 +93,10 @@ Goals, in `goals.md`. At most one goal is Active; agents see its heading when a 
 - **IDs** are lowercase kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`) and unique across all record kinds.
 - **Principle, fact and spec files:** each `## <slug>` outside a code fence starts a record that runs to the next H2 or the end of the file. Any other H2 is an error. H3 and deeper belong to the record. A file with only a title is valid.
 - **Principles and facts** need prose followed by their `- Key: Value` lines at the end of the record. Keys must be known, unique and non-empty. Principles need `Boundary`. Facts need `Context` and `Evidence`; `Probe` is optional. `Context` starts with a real date, then `;` and the scope.
-- **Decision files** start on line 1 with `---` frontmatter of single-line `key: value` entries, then `# <slug>` matching the filename, then prose. `date` and `principles` are required. Every key except `date` takes a non-empty list such as `[a, b]`, without a trailing comma.
-- **References** must name active records of the right kind. `depends` names other active decisions this one relies on. `supersedes` names retired decisions, which must no longer have a file.
+- **Decision files** start on line 1 with `---` frontmatter of single-line `key: value` entries, then `# <slug>` matching the filename, then prose. Only `date` is required: the day the choice was made, or the day the owner confirmed it if it is older than its record. Every key except `date` takes a non-empty list such as `[a, b]`, without a trailing comma.
+- **References** must name active records of the right kind. `principles` names the priorities a choice follows from; leave it out when none does, as with a preference about one machine, instead of citing one that does not fit. `depends` names other active decisions this one relies on. `supersedes` names retired decisions, which must no longer have a file.
 - **Marks** in other files, written `@compass <slug>`, must name an active record. They count as citations. Only the record directory, the copy of the tool and files that Git ignores are not searched.
 - **Specs** need prose only. Bullets are ordinary text. A heading or a code block alone is not prose.
 - **Code fences** must be closed, and nothing inside them counts as structure.
 
-`compass check` also notes facts that nothing cites and specs that no decision cites. These notes do not fail the check.
+`compass check` also notes facts that nothing cites, specs that no decision cites and decisions without a principle. These notes do not fail the check.

@@ -18,7 +18,7 @@ compass update                 # replace this copy of the tool with the latest o
 
 You write records by editing the files. Read [format.md](format.md) first; `compass check` reports mistakes with their line numbers.
 
-If `docs/principles.md` has no records yet, ask the owner for their current goal and one to three principles. Do not invent either. In a project that already has a history, offer to follow [adopt.md](adopt.md).
+If `docs/principles.md` has no records yet, ask the owner for their current goal and one to three principles. Do not invent either; if there is no particular goal, say so in `docs/goals.md`. In a project that already has a history, offer to follow [adopt.md](adopt.md).
 
 ## Before changing behavior
 

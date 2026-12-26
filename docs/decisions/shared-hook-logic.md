@@ -1,6 +1,6 @@
 ---
 date: 2026-12-26
-principles: [quiet-elsewhere, owner-judgment]
+principles: [owner-judgment]
 facts: [codex-hook-output, codex-hook-trust, copilot-hook-output, copilot-claude-settings]
 specs: [session-guidance, finish-check, local-notes]
 depends: [opt-in-file]

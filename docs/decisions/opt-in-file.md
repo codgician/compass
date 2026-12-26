@@ -1,6 +1,6 @@
 ---
 date: 2026-12-25
-principles: [light-to-adopt, quiet-elsewhere]
+principles: [light-to-adopt]
 specs: [project-discovery, install-safety]
 ---
 

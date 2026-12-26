@@ -36,7 +36,7 @@ Write every candidate to `.compass/inbox.md`, with its evidence, so that nothing
 
 ## 3. Ask the owner
 
-Every decision cites a principle, so agree on one to three principles first if there are none. Then go through the candidates one at a time, most consequential first. For each, show what the code does today, the evidence, and the reason if one is written down. If you suggest a reason yourself, say that it is a guess. Then ask which applies:
+Agree on one to three principles first if there are none, because most decisions follow from one. Then go through the candidates one at a time, most consequential first. For each, show what the code does today, the evidence, and the reason if one is written down. If you suggest a reason yourself, say that it is a guess. Then ask which applies:
 
 - **Still holds**, and why
 - **Holds, but differently**: take the owner's correction

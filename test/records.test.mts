@@ -97,7 +97,6 @@ void test("check reports malformed records and fences at their source lines", (t
   put(repo, "docs/facts.md", facts.replace("2024-02-29", "2026-02-30"));
   put(repo, "docs/decisions/bad-date.md", decision("bad-date").replace("2024-02-29", "2026-02-30"));
   put(repo, "docs/decisions/no-date.md", decision("no-date").replace("date: 2024-02-29\n", ""));
-  put(repo, "docs/decisions/no-principles.md", decision("no-principles").replace("principles: [clean-use]\n", ""));
   put(repo, "docs/specs/a.md", specs);
   put(repo, "docs/specs/b.md", "# Duplicate\n## session\nDuplicate body.\n");
   put(repo, "docs/specs/c.md", "# Examples\n~~~~md\n## Hidden\n~~~\n");
@@ -110,7 +109,6 @@ void test("check reports malformed records and fences at their source lines", (t
   assert.match(result.stderr, /docs\/facts\.md:7: Context .*valid calendar date/);
   assert.match(result.stderr, /docs\/decisions\/bad-date\.md:2: date must be a valid calendar date/);
   assert.match(result.stderr, /docs\/decisions\/no-date\.md:1: no-date is missing date frontmatter/);
-  assert.match(result.stderr, /docs\/decisions\/no-principles\.md:1: no-principles is missing principles frontmatter/);
   assert.match(result.stderr, /docs\/specs\/b\.md:2: duplicate ID session/);
   assert.match(result.stderr, /docs\/specs\/c\.md:2: unclosed code fence/);
 });
@@ -211,7 +209,7 @@ void test("check counts spec prose but not fenced examples or partial IDs as fac
   put(repo, "docs/specs/session.md", `${specs}\nSee \`obs\`, pre-runtime, runtime-summary, pre_runtime, and runtime_summary.\n\n\`\`\`\nruntime\n\`\`\`\n`);
   const result = compass(repo, "check");
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^Note: 1 uncited fact: runtime$/m);
+  assert.match(result.stdout, /^Note: 1 fact that nothing cites: runtime$/m);
 });
 
 void test("check rejects multiple Active goals but ignores examples in code", (t) => {
@@ -235,7 +233,7 @@ void test("check follows marks in code to records", (t) => {
   put(repo, "src/start.nix", `# Wait for it. ${mark("obs")}.\n`);
   const valid = compass(repo, "check");
   assert.equal(valid.status, 0, valid.stderr);
-  assert.doesNotMatch(valid.stdout, /uncited/);
+  assert.doesNotMatch(valid.stdout, /nothing cites/);
 
   put(repo, "src/stop.nix", `{ }\n# ${mark("obs")} ${mark("retired")}\n`);
   const dangling = compass(repo, "check");
@@ -243,12 +241,24 @@ void test("check follows marks in code to records", (t) => {
   assert.equal(dangling.stderr, "src/stop.nix:2: marked record retired does not exist\n");
 });
 
-void test("check notes specs that no decision governs", (t) => {
+void test("check notes specs that no decision cites", (t) => {
   const repo = fixture(t);
   put(repo, "docs/specs/session.md", specs);
   const result = compass(repo, "check");
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^Note: 1 ungoverned spec: session$/m);
+  assert.match(result.stdout, /^Note: 1 spec that no decision cites: session$/m);
+});
+
+void test("check accepts decisions without a principle and notes them", (t) => {
+  const repo = fixture(t);
+  put(repo, "docs/principles.md", principles);
+  put(repo, "docs/decisions/guided.md", decision("guided"));
+  for (const id of ["taste", "habit"]) {
+    put(repo, `docs/decisions/${id}.md`, decision(id).replace("principles: [clean-use]\n", ""));
+  }
+  const result = compass(repo, "check");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^Note: 2 decisions without a principle: habit, taste$/m);
 });
 
 void test("context lists the active goal and the first sentence of every record", (t) => {
@@ -336,10 +346,10 @@ void test("diff needs a usable base and valid records on both sides", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, "docs/principles.md", principles);
-  put(repo, "docs/decisions/open.md", decision("open").replace("principles: [clean-use]\n", ""));
+  put(repo, "docs/decisions/open.md", decision("open").replace("date: 2024-02-29\n", ""));
   const base = commit(repo);
   put(repo, "docs/decisions/open.md", decision("open"));
-  assert.match(compass(repo, "diff", "--base", base).stderr, /^Invalid Compass diff base .*\ndocs\/decisions\/open\.md:1: open is missing principles frontmatter/);
+  assert.match(compass(repo, "diff", "--base", base).stderr, /^Invalid Compass diff base .*\ndocs\/decisions\/open\.md:1: open is missing date frontmatter/);
   assert.match(compass(repo, "diff", "--base", "missing").stderr, /^Cannot compare with missing\. Fetch .*--base <rev>/);
   assert.match(compass(repo, "diff").stderr, /^Cannot compare with origin\/main\./);
 

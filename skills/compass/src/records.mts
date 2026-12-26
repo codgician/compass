@@ -141,10 +141,8 @@ function parseDecision(graph: Graph, path: string, lines: string[], fail: Fail):
     }
     seen.add(key ?? "");
   }
-  for (const key of ["date", "principles"]) {
-    if (!seen.has(key)) {
-      fail(0, `${id} is missing ${key} frontmatter`);
-    }
+  if (!seen.has("date")) {
+    fail(0, `${id} is missing date frontmatter`);
   }
 
   const title = lines.findIndex((line, index) => index > close && line.trim());

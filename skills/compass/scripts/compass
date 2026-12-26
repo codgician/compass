@@ -15,5 +15,5 @@ if command -v node >/dev/null 2>&1; then
   status=$?
   [ "$status" -eq 78 ] || exit "$status"
 fi
-echo "compass: Node.js 22.18 or newer is required on PATH. Compass checks are not running." >&2
+echo "compass: Node.js 22.18 or newer is required on PATH. If this project has a development shell, run compass there. Compass checks are not running." >&2
 exit 1
