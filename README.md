@@ -6,7 +6,7 @@ Compass keeps a repository's goals, principles, facts, decisions and specs in Ma
 compass.json           turns Compass on and names the record directory
 docs/goals.md          what you are working on now and next
 docs/principles.md     lasting priorities you approved
-docs/facts.md          verified external behavior that limits your choices
+docs/facts/*.md        verified external behavior that limits your choices
 docs/decisions/*.md    what you chose, what it costs, and when to reconsider
 docs/specs/*.md        what users can rely on
 ```

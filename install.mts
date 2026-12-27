@@ -227,7 +227,6 @@ function install(start: string, requestedRoot: string | undefined): void {
   put(configFile, json({ version: configVersion, root: project.root }));
   put(project.goals, goalsTemplate);
   put(project.principles, "# Principles\n");
-  put(project.facts, "# Facts\n");
   append(".gitignore", ".compass/\n", /^\/?\.compass\/?\s*$/m);
   append("AGENTS.md", agentsSection(project), /^## Compass\s*$/m);
   if (existsSync(join(repo, ".git")) && git(repo, "remote", "-v").stdout.includes("github.com")) {

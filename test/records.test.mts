@@ -49,7 +49,7 @@ function compass(repo: string, ...args: string[]) {
 }
 
 const principles = "# Principles\n\n## clean-use\n\nLet owners use the session. Limit friction.\n\n- Boundary: Local access\n";
-const facts = "# Facts\n\n## obs\n\nThe session starts quickly.\n\n- Context: 2024-02-29; Client v1 on Linux\n- Evidence: Cold-start measurements\n";
+const facts = "# Client\n\n## obs\n\nThe session starts quickly.\n\n- Context: 2024-02-29; Client v1 on Linux\n- Evidence: Cold-start measurements\n";
 const specs = "# Session\n\n## session\n\n### Startup\n\n- Requirement: Open the session on demand.\n";
 
 function decision(id: string, ...metadata: string[]): string {
@@ -63,7 +63,7 @@ void test("check accepts empty ledgers before the first commit", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, "docs/principles.md", "# Principles\n");
-  put(repo, "docs/facts.md", "# Facts\n");
+  put(repo, "docs/facts/client.md", "# Client\n");
   const result = compass(repo, "check");
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), "Compass check passed: 0 principles, 0 facts, 0 decisions, 0 specs");
@@ -77,7 +77,8 @@ void test("check ignores fenced H2s and treats spec bullets as prose", (t) => {
     "~~~md", "## tilde-hidden", "~~~~", "", "- Boundary: Local access", "", "",
   ].join("\n"));
   put(repo, "docs/goals.md", "# Goals & Scope\n\n## Current Goals\n\nSupport local session access.\n\n## clean-use\n\nThis heading is not a principle record.\n");
-  put(repo, "docs/facts.md", facts);
+  put(repo, "docs/facts/client.md", facts);
+  put(repo, "docs/facts/nested/not-a-ledger.md", "## Outside the Compass glob\n");
   put(repo, "docs/decisions/open.md", decision("open", "facts: [obs]", "specs: [session]"));
   put(repo, "docs/decisions/nested/not-a-decision.md", "Outside the Compass glob\n");
   put(repo, "docs/specs/session.md", specs);
@@ -94,7 +95,7 @@ void test("check reports malformed records and fences at their source lines", (t
     "## bad--slug", "## empty", "- Boundary: Local access", "",
     "## fenced-prose", "```", "Text inside the fence is not prose.", "```", "- Boundary: Local access", "",
   ].join("\n"));
-  put(repo, "docs/facts.md", facts.replace("2024-02-29", "2026-02-30"));
+  put(repo, "docs/facts/client.md", facts.replace("2024-02-29", "2026-02-30"));
   put(repo, "docs/decisions/bad-date.md", decision("bad-date").replace("2024-02-29", "2026-02-30"));
   put(repo, "docs/decisions/no-date.md", decision("no-date").replace("date: 2024-02-29\n", ""));
   put(repo, "docs/specs/a.md", specs);
@@ -106,7 +107,7 @@ void test("check reports malformed records and fences at their source lines", (t
   assert.match(result.stderr, /docs\/principles\.md:6: .*malformed H2/);
   assert.match(result.stderr, /docs\/principles\.md:7: .*non-empty prose/);
   assert.match(result.stderr, /docs\/principles\.md:10: .*non-empty prose/);
-  assert.match(result.stderr, /docs\/facts\.md:7: Context .*valid calendar date/);
+  assert.match(result.stderr, /docs\/facts\/client\.md:7: Context .*valid calendar date/);
   assert.match(result.stderr, /docs\/decisions\/bad-date\.md:2: date must be a valid calendar date/);
   assert.match(result.stderr, /docs\/decisions\/no-date\.md:1: no-date is missing date frontmatter/);
   assert.match(result.stderr, /docs\/specs\/b\.md:2: duplicate ID session/);
@@ -116,13 +117,13 @@ void test("check reports malformed records and fences at their source lines", (t
 void test("check requires globally unique slugs across record homes", (t) => {
   const repo = fixture(t);
   put(repo, "docs/principles.md", principles);
-  put(repo, "docs/facts.md", facts.replace("## obs", "## clean-use"));
+  put(repo, "docs/facts/client.md", facts.replace("## obs", "## clean-use"));
   put(repo, "docs/decisions/clean-use.md", decision("clean-use"));
   put(repo, "docs/specs/session.md", specs.replace("## session", "## clean-use"));
 
   const result = compass(repo, "check");
   assert.equal(result.status, 1, result.stdout);
-  assert.match(result.stderr, /docs\/facts\.md:3: duplicate ID clean-use \(first defined at docs\/principles\.md:3\)/);
+  assert.match(result.stderr, /docs\/facts\/client\.md:3: duplicate ID clean-use \(first defined at docs\/principles\.md:3\)/);
   assert.match(result.stderr, /docs\/decisions\/clean-use\.md:1: duplicate ID clean-use \(first defined at docs\/principles\.md:3\)/);
   assert.match(result.stderr, /docs\/specs\/session\.md:3: duplicate ID clean-use \(first defined at docs\/principles\.md:3\)/);
 });
@@ -205,7 +206,7 @@ void test("check resolves Depends only to other active decisions", (t) => {
 
 void test("check counts spec prose but not fenced examples or partial IDs as fact citations", (t) => {
   const repo = fixture(t);
-  put(repo, "docs/facts.md", `${facts}\n## runtime\n\nRuntime is limited.\n\n- Context: 2024-02-29; Client v1 on Linux\n- Evidence: Runtime measurements\n`);
+  put(repo, "docs/facts/client.md", `${facts}\n## runtime\n\nRuntime is limited.\n\n- Context: 2024-02-29; Client v1 on Linux\n- Evidence: Runtime measurements\n`);
   put(repo, "docs/specs/session.md", `${specs}\nSee \`obs\`, pre-runtime, runtime-summary, pre_runtime, and runtime_summary.\n\n\`\`\`\nruntime\n\`\`\`\n`);
   const result = compass(repo, "check");
   assert.equal(result.status, 0, result.stderr);
@@ -226,7 +227,7 @@ void test("check follows marks in code to records", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, ".gitignore", "build/\n");
-  put(repo, "docs/facts.md", facts);
+  put(repo, "docs/facts/client.md", facts);
   put(repo, "docs/guide.md", `${mark("not-searched")}\n`);
   put(repo, "build/out.js", `${mark("ignored")}\n`);
   put(repo, ".agents/skills/compass/src/hook.mts", `// ${mark("other-repository")}\n`);
@@ -265,7 +266,7 @@ void test("context lists the active goal and the first sentence of every record"
   const repo = fixture(t);
   put(repo, "docs/goals.md", "# Goals\n\n## Active — Core\n\n- [ ] Ship.\n");
   put(repo, "docs/principles.md", principles);
-  put(repo, "docs/facts.md", facts);
+  put(repo, "docs/facts/client.md", facts);
   put(repo, "docs/decisions/open.md", decision("open"));
   put(repo, "docs/specs/session.md", specs);
   const result = compass(repo, "context");
@@ -285,7 +286,7 @@ void test("diff against an empty base lists every record and appends to the job 
   const base = commit(repo);
   put(repo, "docs/goals.md", "# Goals\n");
   put(repo, "docs/principles.md", principles);
-  put(repo, "docs/facts.md", facts);
+  put(repo, "docs/facts/client.md", facts);
   put(repo, "docs/decisions/open.md", decision("open", "facts: [obs]", "specs: [session]", "supersedes: [old]"));
   put(repo, "docs/specs/session.md", specs);
   const summary = join(repo, "summary.md");
@@ -301,7 +302,7 @@ void test("diff against an empty base lists every record and appends to the job 
     "- **Added** principle `clean-use` (`docs/principles.md`) — Let owners use the session.",
     "- **Added** decision `open` (`docs/decisions/open.md`) — **Choice.** Open the session on demand. · principles `clean-use`, facts `obs`, specs `session`, supersedes `old`",
     "- **Added** spec `session` (`docs/specs/session.md`) — Requirement: Open the session on demand.",
-    "- **Added** fact `obs` (`docs/facts.md`) — The session starts quickly.", "",
+    "- **Added** fact `obs` (`docs/facts/client.md`) — The session starts quickly.", "",
   ].join("\n"));
   assert.equal(readFileSync(summary, "utf8"), `Previous step.\n\n${result.stdout}`);
 });
@@ -310,7 +311,7 @@ void test("diff asks about unchanged decisions that rely on something edited", (
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, "docs/principles.md", principles);
-  put(repo, "docs/facts.md", facts);
+  put(repo, "docs/facts/client.md", facts);
   put(repo, "docs/specs/session.md", specs);
   put(repo, "docs/decisions/policy.md", decision("policy"));
   put(repo, "docs/decisions/access.md", decision("access", "facts: [obs]", "depends: [policy]"));
@@ -318,7 +319,7 @@ void test("diff asks about unchanged decisions that rely on something edited", (
   put(repo, "docs/decisions/old.md", decision("old", "facts: [obs]"));
   const base = commit(repo);
 
-  put(repo, "docs/facts.md", facts.replace("quickly", "in under one second"));
+  put(repo, "docs/facts/client.md", facts.replace("quickly", "in under one second"));
   put(repo, "docs/decisions/policy.md", decision("policy").replace("Keep it local.", "Require confirmation."));
   rmSync(join(repo, "docs/decisions/old.md"));
   put(repo, "docs/decisions/new.md", decision("new", "facts: [obs]", "supersedes: [old]"));
