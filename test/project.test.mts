@@ -362,22 +362,24 @@ void test("a missing or old Node.js is reported", (t) => {
   }
 });
 
-void test("a session that loaded an older copy stops checking records after an update", async (t) => {
+void test("a running omp or pi session follows the copy on disk and reports when it cannot run", async (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   assert.equal(install(repo).status, 0);
   writeFileSync(join(repo, "docs/principles.md"), broken);
-  const loaded = (await import(join(repo, ".agents/skills/compass/src/hook.mts"))) as { stopProblem(cwd: string): string | undefined };
-  assert.match(loaded.stopProblem(repo) ?? "", /malformed H2/);
+  const copy = join(repo, ".agents/skills/compass");
+  const { runHook } = (await import(join(copy, "extensions/run-hook.ts"))) as { runHook(event: string, cwd: string): Promise<string | undefined> };
+  assert.match(await runHook("stop", repo) ?? "", /malformed H2/);
 
-  const updated = run(repo, [join(root, "install.mts")], { command: process.execPath, extraEnv: { COMPASS_COMMIT: "def5678" } });
-  assert.match(updated.stdout, /\+abc1234 → [^\n]*\+def5678\)\nRestart running omp and pi sessions\./);
-  assert.equal(loaded.stopProblem(repo), undefined);
-  const fresh = run(repo, ["hook", "stop"], { command: join(repo, installed), input: JSON.stringify({ cwd: repo }) });
-  assert.match(fresh.stdout, /malformed H2/, "agents that start the hook anew still check");
+  const rules = join(copy, "src/records.mts");
+  writeFileSync(rules, readFileSync(rules, "utf8").replace("malformed H2", "updated rule"));
+  assert.match(await runHook("stop", repo) ?? "", /updated rule/);
+
+  writeFileSync(join(copy, "src/hook-worker.mts"), "throw new Error('incomplete copy');\n");
+  await assert.rejects(runHook("stop", repo), /incomplete copy/);
 });
 
-void test("the pi and omp extensions orient again after compaction and nudge once per turn", (t) => {
+void test("the pi and omp extensions orient again after compaction and nudge once per turn", async (t) => {
   const cwd = fixture(t, { "compass.json": '{"version":1}', "docs/principles.md": broken });
   type Handler = (...args: unknown[]) => unknown;
   const host = () => {
@@ -394,18 +396,18 @@ void test("the pi and omp extensions orient again after compaction and nudge onc
     if (turn === 2) {
       forPi.call("session_compact");
     }
-    assert.equal(forPi.call("before_agent_start", {}, { cwd }) !== undefined, oriented);
-    assert.match(JSON.stringify(forPi.call("agent_before_settle", { entries: ["kept"] }, { cwd })), /^\{"entries":\["kept",.*malformed H2.*"continue":true\}$/);
-    assert.equal(forPi.call("agent_before_settle", { entries: [] }, { cwd }), undefined);
+    assert.equal(await forPi.call("before_agent_start", {}, { cwd }) !== undefined, oriented);
+    assert.match(JSON.stringify(await forPi.call("agent_before_settle", { entries: ["kept"] }, { cwd })), /^\{"entries":\["kept",.*malformed H2.*"continue":true\}$/);
+    assert.equal(await forPi.call("agent_before_settle", { entries: [] }, { cwd }), undefined);
   }
 
   const forOmp = host();
   omp(forOmp.api as unknown as Parameters<typeof omp>[0]);
   const ctx = { cwd, agent: { kind: "main" } };
-  const orient = (kind = "main") => forOmp.call("before_agent_start", { reason: "prompt" }, { cwd, agent: { kind } }) !== undefined;
-  assert.deepEqual([orient("sub"), orient(), orient()], [false, true, false]);
+  const orient = async (kind = "main") => await forOmp.call("before_agent_start", { reason: "prompt" }, { cwd, agent: { kind } }) !== undefined;
+  assert.deepEqual([await orient("sub"), await orient(), await orient()], [false, true, false]);
   forOmp.call("session_compact");
-  assert.equal(orient(), true);
-  assert.match(JSON.stringify(forOmp.call("session_stop", { stop_hook_active: false }, ctx)), /"decision":"block"/);
-  assert.equal(forOmp.call("session_stop", { stop_hook_active: true }, ctx), undefined);
+  assert.equal(await orient(), true);
+  assert.match(JSON.stringify(await forOmp.call("session_stop", { stop_hook_active: false }, ctx)), /"decision":"block"/);
+  assert.equal(await forOmp.call("session_stop", { stop_hook_active: true }, ctx), undefined);
 });

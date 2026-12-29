@@ -16,7 +16,7 @@ nix flake check    # builds the package and runs the tests in a sandbox
 
 - `skills/compass/SKILL.md`, `format.md`, `adopt.md`: the skill, the only description of the record format, and the guide for existing projects.
 - `skills/compass/src/`: the CLI. `records.mts` parses and validates, `review.mts` reports, `hook.mts` decides what agents are told.
-- `skills/compass/extensions/`: adapters for omp and pi. The other agents run `scripts/compass hook`.
+- `skills/compass/extensions/`: adapters for omp and pi, which load `hook.mts` from disk on every event. The other agents run `scripts/compass hook`.
 - `install.mts`: copies the tool into a repository and connects the agents. It is not copied itself.
 - `.agents/skills/compass`: a link to `skills/compass`, so this repository uses the version it contains. The other agent files come from `node install.mts`; run it again after changing them there.
 
