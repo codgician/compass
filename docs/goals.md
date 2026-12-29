@@ -17,5 +17,5 @@
 
 - Publishing a release before the Active goal is done.
 - Installing Compass for a whole machine or user account.
-- Sharing records between repositories. Records live and are reviewed with the code they describe.
+- Sharing records between repositories. Records live with the code they describe, or in the repository that exists to maintain it.
 - Judging whether a decision is right. Compass checks structure; people judge content.
