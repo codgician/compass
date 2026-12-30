@@ -298,7 +298,7 @@ void test("diff against an empty base lists every record and appends to the job 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, [
     "# Compass review", "",
-    "- **Changed** goals (`docs/goals.md`)",
+    "- **Changed** goals (`docs/goals.md`)", "  ```diff", "  + # Goals", "  ```",
     "- **Added** principle `clean-use` (`docs/principles.md`) — Let owners use the session.",
     "- **Added** decision `open` (`docs/decisions/open.md`) — **Choice.** Open the session on demand. · principles `clean-use`, facts `obs`, specs `session`, supersedes `old`",
     "- **Added** spec `session` (`docs/specs/session.md`) — Requirement: Open the session on demand.",
@@ -332,25 +332,75 @@ void test("diff asks about unchanged decisions that rely on something edited", (
   assert.match(result.stdout, /still hold\?\n\n[^\n]+\n\n- `access` relies on `obs`, `policy`\n$/);
 });
 
-void test("diff ignores layout changes outside records", (t) => {
+void test("diff shows the sentences that changed, next to each other", (t) => {
+  const repo = fixture(t);
+  git(repo, "init", "--quiet");
+  put(repo, "docs/principles.md", principles);
+  put(repo, "docs/facts/client.md", facts);
+  put(repo, "docs/decisions/open.md", decision("open"));
+  const spec = "# Session\n\n## session\n\nIt opens on demand. It needs a\nfingerprint. It closes when idle.\n\n1. Ask first. Then connect.\n\n```sh\nopen --now\n```\n";
+  put(repo, "docs/specs/session.md", spec);
+  const base = commit(repo);
+
+  put(repo, "docs/decisions/open.md", decision("open", "facts: [obs]"));
+  put(repo, "docs/specs/session.md", spec
+    .replace("It needs a\nfingerprint.", "It needs a fingerprint or a\ntrusted authority.")
+    .replace("Then connect.", "Then connect. Never retry.")
+    .replace("--now", "--later"));
+  const result = compass(repo, "diff", "--base", base);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, [
+    "# Compass review", "",
+    "- **Edited** decision `open` (`docs/decisions/open.md`)", "  ```diff", "  + facts: [obs]", "  ```",
+    "- **Edited** spec `session` (`docs/specs/session.md`)", "  ```diff",
+    "  - It needs a fingerprint.", "  + It needs a fingerprint or a trusted authority.",
+    "  + Never retry.",
+    "  - open --now", "  + open --later", "  ```", "",
+  ].join("\n"));
+});
+
+void test("diff ignores changes to the layout only", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, "docs/principles.md", principles);
   const base = commit(repo);
-  put(repo, "docs/principles.md", principles.replace("# Principles\n", "# Product Principles\n\n"));
+  put(repo, "docs/principles.md", principles
+    .replace("# Principles\n", "# Product Principles\n\n")
+    .replace("use the session. Limit", "use\nthe session.\nLimit"));
   const result = compass(repo, "diff", "--base", base);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^# Compass review\n\nNo records changed\. .*make a lasting choice\?\n$/);
 });
 
-void test("diff needs a usable base and valid records on both sides", (t) => {
+void test("check rejects text that belongs to no record", (t) => {
+  const repo = fixture(t);
+  put(repo, "docs/principles.md", principles.replace("# Principles\n", "# Principles\n\nIn order of weight.\n"));
+  put(repo, "docs/facts/client.md", facts.replace("# Client", "Samples only."));
+  put(repo, "docs/specs/session.md", specs.replace("# Session\n", "# Session\n\n### Not wanted\n\nAnything remote.\n"));
+  put(repo, "docs/specs/empty.md", "# Later\n\nNothing is promised yet.\n");
+  put(repo, "docs/specs/title.md", "\n# Later\n");
+  put(repo, "docs/specs/untitled.md", "## untitled\n\nWorks without a title.\n");
+  const result = compass(repo, "check");
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.stderr.trim().split("\n").map((line) => line.replace(/ before the first record;.*/, "")), [
+    "docs/principles.md:3: only a title may come",
+    "docs/facts/client.md:1: only a title may come",
+    "docs/specs/empty.md:3: only a title may come",
+    "docs/specs/session.md:3: only a title may come",
+  ]);
+});
+
+void test("diff needs a usable base and valid records now, but not earlier", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, "docs/principles.md", principles);
   put(repo, "docs/decisions/open.md", decision("open").replace("date: 2024-02-29\n", ""));
   const base = commit(repo);
   put(repo, "docs/decisions/open.md", decision("open"));
-  assert.match(compass(repo, "diff", "--base", base).stderr, /^Invalid Compass diff base .*\ndocs\/decisions\/open\.md:1: open is missing date frontmatter/);
+  const repaired = compass(repo, "diff", "--base", base);
+  assert.equal(repaired.status, 0, repaired.stderr);
+  assert.match(repaired.stdout, /\*\*Edited\*\* decision `open`.*\n  ```diff\n  \+ date: 2024-02-29\n  ```\n/);
+  assert.match(repaired.stdout, /had mistakes\n\n[^\n]+\n\n- docs\/decisions\/open\.md:1: open is missing date frontmatter\n$/);
   assert.match(compass(repo, "diff", "--base", "missing").stderr, /^Cannot compare with missing\. Fetch .*--base <rev>/);
   assert.match(compass(repo, "diff").stderr, /^Cannot compare with origin\/main\./);
 

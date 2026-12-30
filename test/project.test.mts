@@ -106,7 +106,7 @@ void test("a project below the Git root compares its own records", (t) => {
   git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master");
   const diff = run(join(repo, "app"), ["diff"]);
   assert.equal(diff.status, 0, diff.stderr);
-  assert.equal(diff.stdout, "# Compass review\n\n- **Edited** decision `open` (`docs/decisions/open.md`)\n");
+  assert.match(diff.stdout, /^# Compass review\n\n- \*\*Edited\*\* decision `open` \(`docs\/decisions\/open\.md`\)\n.*\n.*local\.\n.*remote\.\n.*\n$/);
 });
 
 void test("diff treats records in a moved directory as unchanged", (t) => {

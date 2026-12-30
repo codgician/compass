@@ -54,16 +54,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           package-manager-cache: false
       - run: ${cliPath} check
-      # Adds the changed records, and the decisions they affect, to the job summary.
-      - if: github.event_name == 'pull_request'
-        run: ${cliPath} diff --base HEAD^1
+      # Adds what changed in the records, and the decisions it affects, to the job summary.
+      - if: \${{ !github.event.created && !github.event.forced }}
+        run: ${cliPath} diff --base \${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
 `;
 
 const json = (value: unknown, indent: string | number = 2) => `${JSON.stringify(value, null, indent)}\n`;

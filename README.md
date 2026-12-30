@@ -1,6 +1,6 @@
 # Compass
 
-Compass keeps a repository's goals, principles, facts, decisions and specs in Markdown, next to the code. Coding agents read them before changing behavior, record lasting choices as they come up, and cannot quietly leave them broken. On pull requests, you see which decisions and promises changed before you read the code.
+Compass keeps a repository's goals, principles, facts, decisions and specs in Markdown, next to the code. Coding agents read them before changing behavior, record lasting choices as they come up, and cannot quietly leave them broken. Before you read the code, you see which decisions and promises changed, sentence by sentence.
 
 ```text
 compass.json           turns Compass on and names the record directory
@@ -74,7 +74,9 @@ Other agents can follow the instructions in `AGENTS.md`. Where there are no remi
 
 ## CI
 
-The workflow runs the repository's own copy, so CI and agents always apply the same rules. It fails when the records are invalid. On pull requests it also adds the changed records, and the decisions that rely on them, to the job summary.
+The workflow runs the repository's own copy, so CI and agents always apply the same rules. It fails when the records are invalid. On pull requests and pushes to the default branch it also adds what changed in the records, and the decisions that rely on it, to the job summary.
+
+Compass shows you changes; it does not ask for approval. If agents should ask you before some of them, such as before weakening a spec, say so in `AGENTS.md`. To enforce it, protect the branch and list the record directory in `CODEOWNERS`.
 
 ## Update
 

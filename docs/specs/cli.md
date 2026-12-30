@@ -12,6 +12,10 @@ Installing never overwrites records or other tools' settings. It adds its lines 
 
 Installing replaces all of `.agents/skills/compass/`. `compass update` does the same with the latest commit of Compass, fetched with Git from GitHub, and leaves the change uncommitted. If the download fails, the repository is unchanged. Hooks, agents and CI run only the repository's copy, and `compass --version` names the commit it came from.
 
+## record-review
+
+`compass diff` shows what changed in the goals and records since a commit. For an edited record it shows the sentences that were removed and added; wrapping a paragraph differently is not a change. It also names unchanged decisions that rely on something edited. Mistakes in the earlier records do not stop it, but it lists them. The installed workflow adds the result to the job summary of pull requests and of pushes to the default branch, except when a push creates the branch or rewrites its history.
+
 ## before-first-release
 
 There is no release yet, so nothing is promised to stay compatible between commits. A repository changes version only when someone runs `compass update` or the installer.
