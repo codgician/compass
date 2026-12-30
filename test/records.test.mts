@@ -250,16 +250,13 @@ void test("check notes specs that no decision cites", (t) => {
   assert.match(result.stdout, /^Note: 1 spec that no decision cites: session$/m);
 });
 
-void test("check accepts decisions without a principle and notes them", (t) => {
+void test("check accepts a decision without a principle and says nothing about it", (t) => {
   const repo = fixture(t);
   put(repo, "docs/principles.md", principles);
-  put(repo, "docs/decisions/guided.md", decision("guided"));
-  for (const id of ["taste", "habit"]) {
-    put(repo, `docs/decisions/${id}.md`, decision(id).replace("principles: [clean-use]\n", ""));
-  }
+  put(repo, "docs/decisions/taste.md", decision("taste").replace("principles: [clean-use]\n", ""));
   const result = compass(repo, "check");
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^Note: 2 decisions without a principle: habit, taste$/m);
+  assert.doesNotMatch(result.stdout, /^Note/m);
 });
 
 void test("context lists the active goal and the first sentence of every record", (t) => {
