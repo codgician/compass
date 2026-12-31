@@ -44,6 +44,8 @@ A record is worth more when it holds the reason than when it holds the case. Bef
 
 A list of exceptions or examples usually shares a reason. Record that, not the list. Also propose a principle when the owner corrects you twice for the same reason, or when two decisions give the same one.
 
+If a principle gave way to the choice, name it in **Cost & rejected.** and say why.
+
 Records cover this repository, and code elsewhere that it exists to maintain, such as patches on forks. If a choice is about any other repository, record it there when that repository uses Compass; otherwise follow its own conventions.
 
 Owners rarely announce a lasting choice. Watch for corrections ("I thought we agreed not to…"), preferences behind a request, and short approvals ("yes, do that") of something you proposed; in the last case the choice is in your message, not theirs.

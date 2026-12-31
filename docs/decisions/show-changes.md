@@ -1,6 +1,6 @@
 ---
 date: 2026-12-30
-principles: [owner-judgment]
+principles: [owner-judgment, purpose-not-process]
 specs: [record-review]
 depends: [agents-judge-what-lasts]
 ---
