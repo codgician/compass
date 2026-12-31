@@ -2,11 +2,7 @@
 
 ## session-guidance
 
-In a repository that carries Compass, Claude Code, GitHub Copilot CLI, Codex, omp and pi receive the current goal, up to five open inbox lines, the instruction to record lasting choices, and the CLI path when a session starts. All but Copilot CLI receive it again after the context is compacted. Claude Code, omp and pi need the session to start in the directory that has `compass.json`. dsh gets the skill but no guidance.
-
-## finish-check
-
-When the records are invalid, an agent that gets guidance is asked once per turn to fix them before it finishes. It can always finish on the second attempt, so a problem it cannot fix never traps it. An update of the copy applies to sessions that are already running.
+In a repository that carries Compass, Claude Code, GitHub Copilot CLI, Codex, omp and pi receive the current goal, up to five open inbox lines, the instruction to record lasting choices, and the CLI path when a session starts. All but Copilot CLI receive it again after the context is compacted. An update of the copy applies to sessions that are already running. Claude Code, omp and pi need the session to start in the directory that has `compass.json`. dsh gets the skill but no guidance. Nothing in Compass stops an agent or keeps it from finishing.
 
 ## node-requirement
 

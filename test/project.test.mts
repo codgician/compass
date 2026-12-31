@@ -203,19 +203,14 @@ void test("Copilot CLI gets one answer although it also runs Claude Code's hooks
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   assert.equal(install(repo).status, 0);
-  writeFileSync(join(repo, "docs/principles.md"), broken);
   const copilot = { COPILOT_HOOK_DEPTH: "1" };
-  for (const [event, shared, answer] of [
-    ["sessionStart", "SessionStart", /^\{"additionalContext":/],
-    ["agentStop", "Stop", /^\{"decision":"block"/],
-  ] as const) {
-    assert.match(runHooks(repo, ".github/hooks/compass.json", event, { sessionId: "s" }, copilot), answer);
-    assert.equal(runHooks(repo, ".claude/settings.json", shared, { hook_event_name: shared, session_id: "s" }, copilot), "", shared);
-  }
+  assert.match(runHooks(repo, ".github/hooks/compass.json", "sessionStart", { sessionId: "s" }, copilot), /^\{"additionalContext":/);
+  assert.equal(runHooks(repo, ".claude/settings.json", "SessionStart", { hook_event_name: "SessionStart", session_id: "s" }, copilot), "");
 });
 
-void test("installing adds hooks to shared settings and leaves everything else in them alone", (t) => {
-  const settings = { permissions: { allow: ["Bash(ls)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "./mine" }] }] } };
+void test("installing adds its hook to shared settings and leaves everything else in them alone", (t) => {
+  const mine = { hooks: [{ type: "command", command: "./mine" }] };
+  const settings = { permissions: { allow: ["Bash(ls)"] }, hooks: { SessionStart: [mine], Stop: [mine] } };
   const repo = fixture(t, { ".claude/settings.json": `${JSON.stringify(settings, null, "\t")}\n` });
   git(repo, "init", "--quiet");
   assert.equal(install(repo).status, 0);
@@ -223,20 +218,31 @@ void test("installing adds hooks to shared settings and leaves everything else i
   const merged = JSON.parse(text) as { permissions: unknown; hooks: Record<string, unknown[]> };
   assert.match(text, /^\{\n\t"permissions"/);
   assert.deepEqual(merged.permissions, settings.permissions);
-  assert.deepEqual(merged.hooks.Stop?.[0], settings.hooks.Stop[0]);
-  assert.equal(merged.hooks.Stop?.length, 2);
+  assert.deepEqual(merged.hooks.Stop, [mine]);
+  assert.deepEqual(merged.hooks.SessionStart?.[0], mine);
+  assert.equal(merged.hooks.SessionStart?.length, 2);
 
   // An owner may tune the hook that Compass added.
   const tuned = text.replaceAll('"timeout": 30', '"timeout": 5');
   writeFileSync(join(repo, ".claude/settings.json"), tuned);
   assert.equal(install(repo).status, 0);
   assert.equal(readFileSync(join(repo, ".claude/settings.json"), "utf8"), tuned);
+
+  // Earlier versions also ran when an agent finished.
+  const finish = { hooks: [{ type: "command", command: `"$CLAUDE_PROJECT_DIR"/${installed} hook stop`, timeout: 30 }] };
+  for (const [stop, left] of [[[mine, finish], [mine]], [[finish], undefined]] as const) {
+    writeFileSync(join(repo, ".claude/settings.json"), JSON.stringify({ ...merged, hooks: { ...merged.hooks, Stop: stop } }));
+    assert.equal(install(repo).status, 0);
+    const updated = JSON.parse(readFileSync(join(repo, ".claude/settings.json"), "utf8")) as typeof merged;
+    assert.deepEqual(updated.hooks.Stop, left);
+    assert.deepEqual(updated.hooks.SessionStart, merged.hooks.SessionStart);
+  }
 });
 
 void test("installing stops before writing when a file is not its own to change", (t) => {
   for (const [path, text] of [
     [".claude/settings.json", "{ // comment\n}"],
-    [".claude/settings.json", '{"hooks":{"Stop":{}}}'],
+    [".claude/settings.json", '{"hooks":{"SessionStart":{}}}'],
     [".codex/hooks.json", "[]"],
     [".agents/skills/compass/SKILL.md", "Another skill"],
     [".claude/skills/compass/SKILL.md", "Another skill"],
@@ -310,15 +316,13 @@ void test("a new session hears about open inbox candidates, up to five", (t) => 
   assert.doesNotMatch(additionalContext, /Keep six|# Inbox/);
 });
 
-void test("hooks stay silent outside Compass repositories", (t) => {
+void test("the hook stays silent outside Compass repositories", (t) => {
   const cwd = fixture(t);
-  for (const event of ["session-start", "stop"]) {
-    const result = run(cwd, ["hook", event], { input: JSON.stringify({ cwd }) });
-    assert.deepEqual([result.status, result.stdout, result.stderr], [0, "", ""], event);
-  }
+  const result = run(cwd, ["hook", "session-start"], { input: JSON.stringify({ cwd }) });
+  assert.deepEqual([result.status, result.stdout, result.stderr], [0, "", ""]);
 });
 
-void test("hooks answer each host in the shape it accepts", (t) => {
+void test("the hook answers each host in the shape it accepts, and reports a broken compass.json", (t) => {
   const cwd = fixture(t, { "compass.json": '{"version":1}', "docs/goals.md": "# Goals\n\n## Active — Core\n" });
   const start = (payload: object): unknown =>
     JSON.parse(run(cwd, ["hook", "session-start"], { input: JSON.stringify({ cwd, ...payload }) }).stdout);
@@ -330,18 +334,9 @@ void test("hooks answer each host in the shape it accepts", (t) => {
   assert.deepEqual(claude, { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: claude.hookSpecificOutput.additionalContext } });
   const additionalContext = claude.hookSpecificOutput.additionalContext;
   assert.deepEqual(start({ sessionId: "s" }), { additionalContext });
-});
 
-void test("the stop hook blocks once per turn on invalid records or a broken compass.json", (t) => {
-  const cwd = fixture(t, { "compass.json": '{"version":1}', "docs/principles.md": broken });
-  const stop = (payload: object) => run(cwd, ["hook", "stop"], { input: JSON.stringify({ cwd, ...payload }) }).stdout;
-  assert.match(stop({ stop_hook_active: false }), /^\{"decision":"block","reason":.*malformed H2/);
-  assert.equal(stop({ stop_hook_active: true }), "");
   writeFileSync(join(cwd, "compass.json"), "{");
-  assert.match(stop({}), /compass\.json: /);
-  writeFileSync(join(cwd, "compass.json"), '{"version":1}');
-  writeFileSync(join(cwd, "docs/principles.md"), principles);
-  assert.equal(stop({}), "");
+  assert.match(JSON.stringify(start({ sessionId: "s" })), /^\{"additionalContext":"\[Compass\] compass\.json: /);
 });
 
 void test("a missing or old Node.js is reported", (t) => {
@@ -356,7 +351,7 @@ void test("a missing or old Node.js is reported", (t) => {
     if (kind === "missing") {
       rmSync(join(tools, "node"));
     }
-    const result = run(repo, [launcher, "hook", "stop"], { command: sh, extraEnv: { PATH: tools } });
+    const result = run(repo, [launcher, "hook", "session-start"], { command: sh, extraEnv: { PATH: tools } });
     assert.equal(result.status, 1, kind);
     assert.match(result.stderr, /Node\.js 22\.18 or newer is required/);
   }
@@ -366,20 +361,21 @@ void test("a running omp or pi session follows the copy on disk and reports when
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   assert.equal(install(repo).status, 0);
-  writeFileSync(join(repo, "docs/principles.md"), broken);
   const copy = join(repo, ".agents/skills/compass");
   const { runHook } = (await import(join(copy, "extensions/run-hook.ts"))) as { runHook(event: string, cwd: string): Promise<string | undefined> };
-  assert.match(await runHook("stop", repo) ?? "", /malformed H2/);
+  assert.match(await runHook("session-start", repo) ?? "", /use the compass skill/);
 
-  const rules = join(copy, "src/records.mts");
-  writeFileSync(rules, readFileSync(rules, "utf8").replace("malformed H2", "updated rule"));
-  assert.match(await runHook("stop", repo) ?? "", /updated rule/);
+  const guidance = join(copy, "src/hook.mts");
+  writeFileSync(guidance, readFileSync(guidance, "utf8").replace("use the compass skill", "read the updated guidance"));
+  assert.match(await runHook("session-start", repo) ?? "", /read the updated guidance/);
+  // An extension that was loaded before an update may still ask whether the agent can finish.
+  assert.equal(await runHook("stop", repo), undefined);
 
   writeFileSync(join(copy, "src/hook-worker.mts"), "throw new Error('incomplete copy');\n");
-  await assert.rejects(runHook("stop", repo), /incomplete copy/);
+  await assert.rejects(runHook("session-start", repo), /incomplete copy/);
 });
 
-void test("the pi and omp extensions orient again after compaction and nudge once per turn", async (t) => {
+void test("the pi and omp extensions orient once, and again after compaction", async (t) => {
   const cwd = fixture(t, { "compass.json": '{"version":1}', "docs/principles.md": broken });
   type Handler = (...args: unknown[]) => unknown;
   const host = () => {
@@ -397,17 +393,12 @@ void test("the pi and omp extensions orient again after compaction and nudge onc
       forPi.call("session_compact");
     }
     assert.equal(await forPi.call("before_agent_start", {}, { cwd }) !== undefined, oriented);
-    assert.match(JSON.stringify(await forPi.call("agent_before_settle", { entries: ["kept"] }, { cwd })), /^\{"entries":\["kept",.*malformed H2.*"continue":true\}$/);
-    assert.equal(await forPi.call("agent_before_settle", { entries: [] }, { cwd }), undefined);
   }
 
   const forOmp = host();
   omp(forOmp.api as unknown as Parameters<typeof omp>[0]);
-  const ctx = { cwd, agent: { kind: "main" } };
   const orient = async (kind = "main") => await forOmp.call("before_agent_start", { reason: "prompt" }, { cwd, agent: { kind } }) !== undefined;
   assert.deepEqual([await orient("sub"), await orient(), await orient()], [false, true, false]);
   forOmp.call("session_compact");
   assert.equal(await orient(), true);
-  assert.match(JSON.stringify(await forOmp.call("session_stop", { stop_hook_active: false }, ctx)), /"decision":"block"/);
-  assert.equal(await forOmp.call("session_stop", { stop_hook_active: true }, ctx), undefined);
 });

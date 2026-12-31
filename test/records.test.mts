@@ -240,6 +240,11 @@ void test("check follows marks in code to records", (t) => {
   const dangling = compass(repo, "check");
   assert.equal(dangling.status, 1);
   assert.equal(dangling.stderr, "src/stop.nix:2: marked record retired does not exist\n");
+
+  put(repo, "docs/principles.md", principles);
+  put(repo, "docs/decisions/next.md", decision("next", "supersedes: [retired]"));
+  assert.equal(compass(repo, "check").stderr,
+    "src/stop.nix:2: marked record retired was replaced by next; point the mark there once that record explains this code\n");
 });
 
 void test("check notes specs that no decision cites", (t) => {
@@ -274,6 +279,22 @@ void test("context lists the active goal and the first sentence of every record"
     "Decisions (1):", "- open: **Choice.** Open the session on demand.",
     "Specs (1):", "- session: Requirement: Open the session on demand.",
     "Facts (1):", "- obs: The session starts quickly.", "",
+  ].join("\n"));
+});
+
+void test("context lists the records in spite of mistakes, and the mistakes after them", (t) => {
+  const repo = fixture(t);
+  put(repo, "docs/principles.md", `${principles}\n## Not A Slug\n`);
+  put(repo, "docs/decisions/open.md", decision("open", "facts: [later]"));
+  const result = compass(repo, "context");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, [
+    "Principles (1):", "- clean-use: Let owners use the session.",
+    "Decisions (1):", "- open: **Choice.** Open the session on demand.",
+    "Specs (0):", "Facts (0):",
+    "Mistakes (2):",
+    '- docs/principles.md:9: malformed H2; expected a lowercase kebab-case record ID, got "Not A Slug"',
+    "- docs/decisions/open.md:4: facts references missing record later", "",
   ].join("\n"));
 });
 
@@ -324,7 +345,7 @@ void test("diff asks about unchanged decisions that rely on something edited", (
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /\*\*Edited\*\* decision `policy`/);
   assert.match(result.stdout, /\*\*Edited\*\* fact `obs`/);
-  assert.match(result.stdout, /\*\*Removed\*\* decision `old` .* — \*\*Choice\.\*\*/);
+  assert.match(result.stdout, /\*\*Removed\*\* decision `old` \(`docs\/decisions\/old\.md`\)\. Other records say all of it\./);
   // `new` was written against the current fact, and nothing `open` relies on changed.
   assert.match(result.stdout, /still hold\?\n\n[^\n]+\n\n- `access` relies on `obs`, `policy`\n$/);
 });
@@ -354,6 +375,24 @@ void test("diff shows the sentences that changed, next to each other", (t) => {
     "  + Never retry.",
     "  - open --now", "  + open --later", "  ```", "",
   ].join("\n"));
+});
+
+void test("diff lists what a removed record said and no other record says", (t) => {
+  const repo = fixture(t);
+  git(repo, "init", "--quiet");
+  put(repo, "docs/principles.md", principles);
+  put(repo, "docs/decisions/old.md", `${decision("old")}\nThe odd name is\ndeliberate. It starts fast.\n`);
+  const base = commit(repo);
+
+  rmSync(join(repo, "docs/decisions/old.md"));
+  put(repo, "docs/decisions/new.md", decision("new", "supersedes: [old]").replace("Keep it local.", "Allow remote use."));
+  put(repo, "docs/specs/session.md", "# Session\n\n## session\n\nIt starts fast.\n");
+  const result = compass(repo, "diff", "--base", base);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes([
+    "- **Removed** decision `old` (`docs/decisions/old.md`). Not carried over:", "  ```diff",
+    "  - Keep it local.", "  - The odd name is deliberate.", "  ```", "",
+  ].join("\n")), result.stdout);
 });
 
 void test("diff ignores changes to the layout only", (t) => {
@@ -387,7 +426,7 @@ void test("check rejects text that belongs to no record", (t) => {
   ]);
 });
 
-void test("diff needs a usable base and valid records now, but not earlier", (t) => {
+void test("diff needs a usable base, and lists mistakes in the records", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   put(repo, "docs/principles.md", principles);
@@ -402,7 +441,7 @@ void test("diff needs a usable base and valid records now, but not earlier", (t)
   assert.match(compass(repo, "diff").stderr, /^Cannot compare with origin\/main\./);
 
   put(repo, "docs/principles.md", `${principles}\n## Invalid heading\n`);
-  const invalid = compass(repo, "diff", "--base", "missing");
-  assert.equal(invalid.status, 1);
-  assert.match(invalid.stderr, /^docs\/principles\.md:9: malformed H2/);
+  const invalid = compass(repo, "diff", "--base", base);
+  assert.equal(invalid.status, 0, invalid.stderr);
+  assert.match(invalid.stdout, /\n## The records have mistakes\n\n[^\n]+\n\n- docs\/principles\.md:9: malformed H2[^\n]+\n\n## The earlier/);
 });

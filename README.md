@@ -1,6 +1,6 @@
 # Compass
 
-Compass keeps a repository's goals, principles, facts, decisions and specs in Markdown, next to the code. Coding agents read them before changing behavior, record lasting choices as they come up, and cannot quietly leave them broken. Before you read the code, you see which decisions and promises changed, sentence by sentence.
+Compass keeps a repository's goals, principles, facts, decisions and specs in Markdown, next to the code. Coding agents read them before changing behavior and record lasting choices as they come up. Before you read the code, you see which decisions and promises changed, sentence by sentence.
 
 ```text
 compass.json           turns Compass on and names the record directory
@@ -37,7 +37,7 @@ Add `--root docs/compass` when `docs/` is already taken (with Nix, after `--`). 
 | `compass.json`, `docs/` | Your records |
 | `.agents/skills/compass/` | The tool: agent skill, record format and CLI |
 | `.claude/skills/compass` | A link to it, for Claude Code |
-| `.claude/settings.json`, `.codex/hooks.json` | Hooks, added to what is already there |
+| `.claude/settings.json`, `.codex/hooks.json` | A hook, added to what is already there |
 | `.github/hooks/`, `.omp/extensions/`, `.pi/extensions/` | One Compass file each |
 | `.github/workflows/compass.yml` | The CI check, on GitHub |
 | `AGENTS.md`, `.gitignore` | A few added lines |
@@ -54,10 +54,7 @@ Reasons, outside behavior and lasting choices live only in records, not in comme
 
 ## What agents do
 
-| When | What happens |
-|---|---|
-| A session starts, or its context was compacted | The agent learns the current goal, open questions for you, and to record lasting choices that you state or approve |
-| The agent is about to finish | If the records are invalid, it is asked once to fix them |
+When a session starts, and again after its context was compacted, the agent learns the current goal, open questions for you, and to record lasting choices that you state or approve. Compass never stops an agent: if one leaves a mistake in the records, the check in CI fails.
 
 | Agent | Skill | Reminders | Before they work |
 |---|---|---|---|
@@ -74,7 +71,7 @@ Other agents can follow the instructions in `AGENTS.md`. Where there are no remi
 
 ## CI
 
-The workflow runs the repository's own copy, so CI and agents always apply the same rules. It fails when the records are invalid. On pull requests and pushes to the default branch it also adds what changed in the records, and the decisions that rely on it, to the job summary.
+The workflow runs the repository's own copy, so CI and agents always apply the same rules. It fails when the records are invalid. On pull requests and pushes to the default branch it also adds what changed in the records to the job summary: the sentences that were edited, what a removed record said that no other record says, and the decisions that rely on something edited.
 
 Compass shows you changes; it does not ask for approval. If agents should ask you before some of them, such as before weakening a spec, say so in `AGENTS.md`. To enforce it, protect the branch and list the record directory in `CODEOWNERS`.
 

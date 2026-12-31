@@ -75,7 +75,6 @@ const ownFiles: [path: string, text: string][] = [
     version: 1,
     hooks: {
       sessionStart: [{ type: "command", bash: `./${cliPath} hook session-start`, timeoutSec: 30 }],
-      agentStop: [{ type: "command", bash: `./${cliPath} hook stop`, timeoutSec: 30 }],
     },
   })],
   [".omp/extensions/compass.ts", extension("omp")],
@@ -86,7 +85,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Add Compass to a hooks file that Claude Code or Codex shares with other tools, keeping the rest of it. */
+/** Add the hook to a file that Claude Code or Codex shares with other tools, keeping the rest of it. */
 function withHooks(path: string, current: string | undefined, cli: string): string {
   let settings: unknown;
   try {
@@ -98,15 +97,24 @@ function withHooks(path: string, current: string | undefined, cli: string): stri
   if (!isObject(settings) || !isObject(hooks)) {
     throw new Error(`Cannot add hooks to ${path}: expected a JSON object whose "hooks" is an object`);
   }
-  let changed = current === undefined;
-  for (const [name, event] of [["SessionStart", "session-start"], ["Stop", "stop"]] as const) {
-    const groups = hooks[name] ?? [];
-    if (!Array.isArray(groups)) {
-      throw new Error(`Cannot add hooks to ${path}: "hooks.${name}" is not an array`);
-    }
-    if (!JSON.stringify(groups).includes(cliPath)) {
-      hooks[name] = [...groups, { hooks: [{ type: "command", command: `${cli} hook ${event}`, timeout: 30 }] }];
-      changed = true;
+  const { SessionStart: starts = [], Stop: stops } = hooks;
+  if (!Array.isArray(starts)) {
+    throw new Error(`Cannot add hooks to ${path}: "hooks.SessionStart" is not an array`);
+  }
+  const ours = (value: unknown) => JSON.stringify(value).includes(cliPath);
+  let changed = false;
+  if (!ours(starts)) {
+    hooks.SessionStart = [...starts, { hooks: [{ type: "command", command: `${cli} hook session-start`, timeout: 30 }] }];
+    changed = true;
+  }
+  // Earlier versions also ran when an agent finished.
+  if (Array.isArray(stops) && ours(stops)) {
+    const others: unknown[] = stops.filter((group) => !(isObject(group) && Array.isArray(group.hooks) && ours(group) && group.hooks.every(ours)));
+    changed ||= others.length < stops.length;
+    if (others.length) {
+      hooks.Stop = others;
+    } else {
+      delete hooks.Stop;
     }
   }
   return changed || current === undefined ? json({ ...settings, hooks }, current?.match(/^\{\r?\n([ \t]+)/)?.[1]) : current;

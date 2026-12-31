@@ -1,11 +1,10 @@
 # Goals
 
-## Active — Real use before a release
+## Active — The owner's trade-offs are on file, and stay out of the way
 
-- [x] One command gives a repository its own copy, and a fresh clone needs no setup on the machine beyond Node.js.
-- [x] Claude Code, GitHub Copilot CLI, Codex, omp and pi run that copy; dsh reads its skill.
-- [ ] At least one real repository has used Compass in everyday work.
-- [ ] The owner has settled the open design questions in light of that use.
+- [ ] In a week of sessions, nearly every lasting trade-off that the owner makes reaches a record or the inbox. On 2026-12-31 it was 53 of 61.
+- [ ] Replacing a record loses nothing that still holds.
+- [x] No session is stopped by an error that it did not cause.
 
 ## Next — First release
 
