@@ -1,8 +1,9 @@
 # Goals
 
-## Active — The owner's trade-offs are on file, and stay out of the way
+## Active — Every agent knows what the owner wants, and the owner says it once
 
-- [ ] In a week of sessions, nearly every lasting trade-off that the owner makes reaches a record or the inbox. On 2026-12-31 it was 53 of 61.
+- [ ] In a week of sessions, the owner never has to repeat a choice that they already made.
+- [ ] Every record in the repositories that use Compass says something that no single place in the code can show.
 - [ ] Replacing a record loses nothing that still holds.
 - [x] No session is stopped by an error that it did not cause.
 

@@ -1,13 +1,13 @@
 # Compass
 
-Compass keeps a repository's goals, principles, facts, decisions and specs in Markdown, next to the code. Coding agents read them before changing behavior and record lasting choices as they come up. Before you read the code, you see which decisions and promises changed, sentence by sentence.
+Compass gives every coding agent the same understanding of what you want. It keeps your goals, your priorities, what you ruled out and what others rely on in Markdown, next to the code. Agents read that before they change behavior, add to it when you make a lasting choice, and tell you when they changed something you had decided.
 
 ```text
 compass.json           turns Compass on and names the record directory
 docs/goals.md          what you are working on now and next
 docs/principles.md     lasting priorities you approved
-docs/facts/*.md        verified external behavior that limits your choices
-docs/decisions/*.md    what you chose, what it costs, and when to reconsider
+docs/facts/*.md        verified external behavior that several choices rest on
+docs/decisions/*.md    what you chose or ruled out, what it costs, and when to reconsider
 docs/specs/*.md        what users can rely on
 ```
 
@@ -50,11 +50,11 @@ Then ask your agent to set your goal and principles with you. In a project with 
 
 ## Records and code
 
-Reasons, outside behavior and lasting choices live only in records, not in comments or other documents. Where code depends on one, a comment points to it with `@compass <slug>`, and the check fails if that record is gone.
+What someone has to know about one place in the code stays there: as a test if it can be one, otherwise as a comment. Records hold what no single place can show. Where code follows a record, its comment can name it with `@compass <slug>`, and the check fails if that record is gone.
 
 ## What agents do
 
-When a session starts, and again after its context was compacted, the agent learns the current goal, open questions for you, and to record lasting choices that you state or approve. Compass never stops an agent: if one leaves a mistake in the records, the check in CI fails.
+When a session starts, and again after its context was compacted, the agent learns the current goal, open questions for you, and to leave lasting choices that you state or approve where the next session will see them. Compass never stops an agent: if one leaves a mistake in the records, the check in CI fails.
 
 | Agent | Skill | Reminders | Before they work |
 |---|---|---|---|

@@ -1,5 +1,11 @@
 # Principles
 
+## nearest-place
+
+What someone has to know stands where they will be looking when they need it. Where code can rule a mistake out, nothing is written. Where one place in the code is enough, a comment there says it in words. Compass holds what the owner wants and no single place can show: what we aim for and what gives way, what we left out or gave up on purpose, what holds across files or repositories, and what others rely on.
+
+- Boundary: A reason too long for a comment goes into a record, and the comment still gives the conclusion.
+
 ## owner-judgment
 
 Repository owners decide what their records say. Compass brings choices to their attention and agents propose changes, so that nothing becomes policy unnoticed.
