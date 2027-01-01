@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../skills/compass/src/main.mjs", import.meta.url));
 const env: NodeJS.ProcessEnv = { ...process.env };
-delete env.GITHUB_STEP_SUMMARY;
 delete env.GITHUB_SHA;
 delete env.GITHUB_SERVER_URL;
 delete env.GITHUB_REPOSITORY;
@@ -298,7 +297,7 @@ void test("context lists the records in spite of mistakes, and the mistakes afte
   ].join("\n"));
 });
 
-void test("diff against an empty base lists every record and appends to the job summary", (t) => {
+void test("diff against an empty base lists every record", (t) => {
   const repo = fixture(t);
   git(repo, "init", "--quiet");
   const base = commit(repo);
@@ -307,12 +306,8 @@ void test("diff against an empty base lists every record and appends to the job 
   put(repo, "docs/facts/client.md", facts);
   put(repo, "docs/decisions/open.md", decision("open", "facts: [obs]", "specs: [session]", "supersedes: [old]"));
   put(repo, "docs/specs/session.md", specs);
-  const summary = join(repo, "summary.md");
-  writeFileSync(summary, "Previous step.\n\n");
 
-  env.GITHUB_STEP_SUMMARY = summary;
   const result = compass(repo, "diff", "--base", base);
-  delete env.GITHUB_STEP_SUMMARY;
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, [
     "# Compass review", "",
@@ -322,7 +317,6 @@ void test("diff against an empty base lists every record and appends to the job 
     "- **Added** spec `session` (`docs/specs/session.md`) — Requirement: Open the session on demand.",
     "- **Added** fact `obs` (`docs/facts/client.md`) — The session starts quickly.", "",
   ].join("\n"));
-  assert.equal(readFileSync(summary, "utf8"), `Previous step.\n\n${result.stdout}`);
 });
 
 void test("diff asks about unchanged decisions that rely on something edited", (t) => {
@@ -405,7 +399,7 @@ void test("diff ignores changes to the layout only", (t) => {
     .replace("use the session. Limit", "use\nthe session.\nLimit"));
   const result = compass(repo, "diff", "--base", base);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^# Compass review\n\nNo records changed\. .*make a lasting choice\?\n$/);
+  assert.match(result.stdout, /^# Compass review\n\nNo records changed\.\n$/);
 });
 
 void test("check rejects text that belongs to no record", (t) => {

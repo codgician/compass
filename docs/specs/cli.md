@@ -18,7 +18,7 @@ Installing replaces all of `.agents/skills/compass/`. `compass update` does the 
 
 ## record-review
 
-`compass diff` shows what changed in the goals and records since a commit. For an edited record it shows the sentences that were removed and added; wrapping a paragraph differently is not a change. For a removed record it shows the sentences that no current record contains. It also names unchanged decisions that rely on something edited. Mistakes in the records, now or at that commit, do not stop it, but it lists them. The installed workflow adds the result to the job summary of pull requests and of pushes to the default branch, except when a push creates the branch or rewrites its history.
+`compass diff` shows what changed in the goals and records since a commit. For an edited record it shows the sentences that were removed and added; wrapping a paragraph differently is not a change. For a removed record it shows the sentences that no current record contains. It also names unchanged decisions that rely on something edited. Mistakes in the records, now or at that commit, do not stop it, but it lists them.
 
 ## before-first-release
 

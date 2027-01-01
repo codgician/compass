@@ -71,9 +71,9 @@ Other agents can follow the instructions in `AGENTS.md`. Where there are no remi
 
 ## CI
 
-The workflow runs the repository's own copy, so CI and agents always apply the same rules. It fails when the records are invalid. On pull requests and pushes to the default branch it also adds what changed in the records to the job summary: the sentences that were edited, what a removed record said that no other record says, and the decisions that rely on something edited.
+The workflow runs the repository's own copy, so CI and agents always apply the same rules. It fails when the records are invalid.
 
-Compass shows you changes; it does not ask for approval. If agents should ask you before some of them, such as before weakening a spec, say so in `AGENTS.md`. To enforce it, protect the branch and list the record directory in `CODEOWNERS`.
+Compass does not ask for approval. If agents should ask you before some changes, such as before weakening a spec, say so in `AGENTS.md`. To enforce it, protect the branch and list the record directory in `CODEOWNERS`.
 
 ## Update
 

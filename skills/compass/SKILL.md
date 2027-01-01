@@ -12,7 +12,7 @@ Compass gives every agent that works in a repository the same understanding of w
 ```sh
 compass check                  # validate the records
 compass context                # list the active goal and every record
-compass diff [--base <rev>]    # show what changed in the records and the decisions it affects
+compass diff [--base <rev>]    # remind yourself what you changed in the records
 compass update                 # replace this copy of the tool with the latest one
 ```
 
@@ -71,7 +71,7 @@ Owners rarely announce a lasting choice. Watch for corrections ("I thought we ag
 
 If you touched any record, run `compass check`. Mistakes in files that you did not change belong to somebody else's unfinished work: leave them, and do not report them.
 
-The check validates structure, not agreement, so the owner has to learn what changed. Run `compass diff` before you push, and list in your summary every goal, principle, decision and spec that you added, changed or removed. When you change or remove something that others may rely on, say what it was before and what it is now; its name alone is not enough.
+Owners read what you tell them, not the records. Say in words where you changed something that they had decided, or decided something for them: what it was before, and what it is now. `compass diff` reminds you of what you changed. Leave out wording, links and details that change nothing for them.
 
 Principles always need the owner's approval first. For other records, follow what the owner or the repository's `AGENTS.md` says about asking first; if they say nothing, make the change and report it.
 
