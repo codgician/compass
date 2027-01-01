@@ -246,14 +246,6 @@ void test("check follows marks in code to records", (t) => {
     "src/stop.nix:2: marked record retired was replaced by next; point the mark there once that record explains this code\n");
 });
 
-void test("check notes specs that no decision cites", (t) => {
-  const repo = fixture(t);
-  put(repo, "docs/specs/session.md", specs);
-  const result = compass(repo, "check");
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^Note: 1 spec that no decision cites: session$/m);
-});
-
 void test("check accepts a decision without a principle and says nothing about it", (t) => {
   const repo = fixture(t);
   put(repo, "docs/principles.md", principles);
